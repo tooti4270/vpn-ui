@@ -1,0 +1,162 @@
+{{define "form/streamSettings"}}
+<!--
+  QUIC and plain HTTP (H2) ARE offered (inbound phase 2.5) — but they are
+  NOT served by the bundled Xray core, which REMOVED both transports
+  (QUIC in core v24.9.7, HTTP in v24.12.15; `xray run -test` refuses
+  them, and one such inbound in the core config takes the whole core
+  down). They run on the sing-box engine instead: a panel-managed
+  process serves vless/vmess/trojan inbounds on these two transports —
+  on this server, or (fix section 3) on a node whose agent carries the
+  engine — with per-user accounting through its v2ray_api stats. The
+  Xray render excludes them. Speed and IP limits ARE enforced on
+  sing-box inbounds since fix section 2 (per-account IP limit via the
+  engine's connection view; per-inbound speed as one shared tc cap),
+  locally and on nodes alike. See web/service/singbox.go. Pinned by
+  TestSidecarTransportsOffered in web/.
+-->
+<!--
+  select stream network
+
+  Hidden for hysteria, tuic and masque: all three pin stream.network to their
+  own transport ('hysteria' / 'tuic' / 'masque'), which is deliberately absent
+  from the options below. Rendering the picker for them is worse than useless:
+  the select finds no option matching the current value and draws BLANK, which
+  reads as an unset field and invites the operator to pick one of the listed
+  transports, silently turning the inbound into something that is no longer
+  that protocol.
+-->
+<!-- select stream network -->
+<a-form
+  :colon="false"
+  :label-col="{ md: {span:8} }"
+  :wrapper-col="{ md: {span:14} }"
+  v-if="inbound.protocol != Protocols.HYSTERIA && inbound.protocol != Protocols.TUIC && inbound.protocol != Protocols.MASQUE"
+>
+  <a-form-item label='{{ i18n "transmission" }}'>
+    <a-select
+      v-model="inbound.stream.network"
+      :style="{ width: '75%' }"
+      @change="streamNetworkChange"
+      :dropdown-class-name="themeSwitcher.currentTheme"
+    >
+      <a-select-option value="tcp">TCP (RAW)</a-select-option>
+      <!--
+        Hidden for anytls and naive because TLS is not optional for either: they ARE
+        TLS protocols, and the protocol setter forces stream.security = 'tls'. mKCP is
+        not in canEnableTls()'s transport list, so picking it here would hide the whole
+        TLS panel while security stayed 'tls', a config that looks configured and is
+        not. Unlike trojan or vmess, where mKCP without TLS is a legitimate setup, there
+        is nothing left of anytls or naive once the TLS is gone.
+      -->
+      <a-select-option
+        value="kcp"
+        v-if="inbound.protocol !== Protocols.ANYTLS && inbound.protocol !== Protocols.NAIVE"
+        >mKCP</a-select-option
+      >
+      <a-select-option value="ws">WebSocket</a-select-option>
+      <a-select-option value="grpc">gRPC</a-select-option>
+      <a-select-option value="httpupgrade">HTTPUpgrade</a-select-option>
+      <a-select-option value="xhttp">XHTTP</a-select-option>
+      <a-select-option value="quic">QUIC (sing-box engine)</a-select-option>
+      <a-select-option value="http">HTTP (sing-box engine)</a-select-option>
+      <!--
+        The inbound's stored transport, when it is not one of the options above. Without
+        this the select renders BLANK for such an inbound, which reads as an unset field
+        and invites the operator to pick one of the listed transports, silently changing
+        what the server is running. Disabled, so it shows the truth without becoming a
+        thing you can select. See streamNetworkOffered() in modals/inbound_modal.html for
+        how an inbound reaches this state (fromJson keeps streamSettings verbatim).
+      -->
+      <a-select-option
+        v-if="!streamNetworkOffered(inbound)"
+        :value="inbound.stream.network"
+        disabled
+        >[[ inbound.stream.network ]] (stored, not valid for this
+        protocol)</a-select-option
+      >
+    </a-select>
+    <div
+      v-if="!streamNetworkOffered(inbound)"
+      :style="{ color: 'var(--error)', marginTop: '4px' }"
+    >
+      This inbound is running a transport this protocol does not support. Pick one
+      above to fix it. Doing so changes what the server runs, so leave it alone if
+      the inbound is working.
+    </div>
+  </a-form-item>
+</a-form>
+
+<!-- tcp -->
+<template v-if="inbound.stream.network === 'tcp'">
+  {{template "form/streamTCP"}}
+</template>
+
+<!-- kcp -->
+<template v-if="inbound.stream.network === 'kcp'">
+  {{template "form/streamKCP"}}
+</template>
+
+<!-- ws -->
+<template v-if="inbound.stream.network === 'ws'">
+  {{template "form/streamWS"}}
+</template>
+
+<!-- grpc -->
+<template v-if="inbound.stream.network === 'grpc'">
+  {{template "form/streamGRPC"}}
+</template>
+
+<!-- hysteria -->
+<template v-if="inbound.stream.network === 'hysteria'">
+  {{template "form/streamHysteria"}}
+</template>
+
+<!-- httpupgrade -->
+<template v-if="inbound.stream.network === 'httpupgrade'">
+  {{template "form/streamHTTPUpgrade"}}
+</template>
+
+<!-- xhttp -->
+<template v-if="inbound.stream.network === 'xhttp'">
+  {{template "form/streamXHTTP"}}
+</template>
+
+<!--
+  quic / http: served by the sing-box engine, not by Xray — on this
+  server, or on a node whose agent is 1.2.0+ and carries the engine
+  (fix section 3; older agents are refused at save). The hint states
+  what follows: the IP limit IS enforced per account (over-limit
+  connections are closed within seconds, on nodes too); the speed
+  limit applies as one cap shared by the whole inbound, not per
+  account (fix section 2 — web/service/sidecar_limits.go,
+  sidecar_shape.go).
+-->
+<template
+  v-if="inbound.stream.network === 'quic' || inbound.stream.network === 'http'"
+>
+  <div :style="{ margin: '0 0 8px 33%', color: 'var(--text-secondary, #888)' }">
+    This transport runs on the sing-box engine — on this server, or on
+    a node whose agent is 1.2.0 or newer and carries the sing-box
+    engine. Traffic quotas and expiry apply as usual. The IP limit is
+    enforced per account: connections beyond the limit are closed
+    within seconds, on nodes too. The speed limit applies as one cap
+    shared by the whole inbound, not per account.
+  </div>
+</template>
+
+<!-- quic -->
+<template v-if="inbound.stream.network === 'quic'">
+  {{template "form/streamQUIC"}}
+</template>
+
+<!-- http -->
+<template v-if="inbound.stream.network === 'http'">
+  {{template "form/streamHTTP"}}
+</template>
+
+<!-- sockopt -->
+<template> {{template "form/streamSockopt"}} </template>
+
+<!-- finalmask -->
+<template> {{template "form/streamFinalMask"}} </template>
+{{end}}

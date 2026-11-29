@@ -1,0 +1,41 @@
+{{define "form/streamQUIC"}}
+<!--
+  QUIC settings (inbound phase 2.5). Served by the built-in sing-box
+  engine, not by Xray — sing-box QUIC is plain QUIC over the TLS block,
+  so security/key/header are kept for shape compatibility with the
+  classic quicSettings blob and client links, and are not translated
+  into the sing-box config (see web/service/singbox.go).
+-->
+<a-form
+  :colon="false"
+  :label-col="{ md: {span:8} }"
+  :wrapper-col="{ md: {span:14} }"
+>
+  <a-form-item label="Security">
+    <a-select
+      v-model="inbound.stream.quic.security"
+      :dropdown-class-name="themeSwitcher.currentTheme"
+    >
+      <a-select-option value="none">none</a-select-option>
+      <a-select-option value="aes-128-gcm">aes-128-gcm</a-select-option>
+      <a-select-option value="chacha20-poly1305">chacha20-poly1305</a-select-option>
+    </a-select>
+  </a-form-item>
+  <a-form-item label="Key">
+    <a-input v-model.trim="inbound.stream.quic.key"></a-input>
+  </a-form-item>
+  <a-form-item label="Header Type">
+    <a-select
+      v-model="inbound.stream.quic.headerType"
+      :dropdown-class-name="themeSwitcher.currentTheme"
+    >
+      <a-select-option value="none">none</a-select-option>
+      <a-select-option value="srtp">srtp</a-select-option>
+      <a-select-option value="utp">utp</a-select-option>
+      <a-select-option value="wechat-video">wechat-video</a-select-option>
+      <a-select-option value="dtls">dtls</a-select-option>
+      <a-select-option value="wireguard">wireguard</a-select-option>
+    </a-select>
+  </a-form-item>
+</a-form>
+{{end}}
