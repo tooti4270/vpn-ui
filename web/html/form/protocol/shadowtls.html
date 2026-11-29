@@ -1,0 +1,116 @@
+{{define "form/shadowtls"}}
+<a-collapse activeKey="0" v-for="(client, index) in inbound.settings.shadowtlses.slice(0,1)" v-if="!isEdit">
+    <a-collapse-panel header='{{ i18n "pages.inbounds.client" }}'>
+        {{template "form/client"}}
+    </a-collapse-panel>
+</a-collapse>
+<a-collapse v-else>
+    <a-collapse-panel :header="'{{ i18n "pages.client.clientCount"}} : ' + inbound.settings.shadowtlses.length">
+        <table width="100%">
+            <tr class="client-table-header">
+                <th>{{ i18n "pages.inbounds.email" }}</th>
+                <th>SS Password</th>
+                <th>ShadowTLS Password</th>
+            </tr>
+            <tr v-for="(client, index) in inbound.settings.shadowtlses"
+                :class="index % 2 == 1 ? 'client-table-odd-row' : ''">
+                <td>[[ client.email ]]</td>
+                <td>[[ client.password ]]</td>
+                <td>[[ client.shadowTlsPassword ]]</td>
+            </tr>
+        </table>
+    </a-collapse-panel>
+</a-collapse>
+<a-form
+    :colon="false"
+    :label-col="{ md: {span:8} }"
+    :wrapper-col="{ md: {span:14} }"
+>
+    <!-- ShadowTLS is served by the built-in sing-box engine, not by the
+         Xray core: there is no transport or security section for it. The
+         listener presents as an ordinary TLS server (the camouflage
+         destination below) and only a client presenting a valid
+         per-user ShadowTLS password is detoured into the shadowsocks
+         inbound behind it; everything else is relayed to the
+         camouflage site untouched. -->
+    <a-alert
+        type="info"
+        show-icon
+        :style="{ marginBottom: '16px' }"
+        message="ShadowTLS v3, served by the built-in sing-box engine"
+        description="Each account carries two independent passwords: its shadowsocks password (checked by the detour inbound) and its ShadowTLS password (checked by the camouflage layer). The detour shadowsocks inbound listens on loopback only and cannot be reached directly. This inbound may also run on a node whose agent is 1.2.0 or newer and carries the sing-box engine. Limits (the same on nodes): the per-account IP limit is enforced (connections beyond it are closed within seconds); the speed limit applies as one cap shared by the whole inbound, not per account."
+    ></a-alert>
+
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    The real TLS site unauthenticated traffic is relayed
+                    to, byte for byte: a probe (or a censor) sees that
+                    site's genuine handshake and content. Pick a site
+                    whose certificate and behaviour you want this
+                    listener to imitate.
+                </template>
+                Camouflage Server
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input v-model.trim="inbound.settings.handshakeServer" :style="{ width: '75%' }"></a-input>
+    </a-form-item>
+
+    <a-form-item label="Camouflage Port">
+        <a-input-number
+            v-model.number="inbound.settings.handshakePort"
+            :min="1"
+            :max="65535"
+            :style="{ width: '110px' }"
+        ></a-input-number>
+    </a-form-item>
+
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>{{ i18n "reset" }}</span>
+                </template>
+                Handshake Password
+                <a-icon
+                    @click="inbound.settings.handshakePassword = RandomUtil.randomSeq(24)"
+                    type="sync"
+                ></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input v-model.trim="inbound.settings.handshakePassword"></a-input>
+    </a-form-item>
+
+    <a-form-item label='{{ i18n "encryption" }}'>
+        <a-select
+            v-model="inbound.settings.method"
+            :dropdown-class-name="themeSwitcher.currentTheme"
+        >
+            <a-select-option v-for="(method,method_name) in SSMethods" :value="method"
+                >[[ method_name ]]</a-select-option
+            >
+        </a-select>
+        <span :style="{ color: '#888' }">
+            The detour shadowsocks inbound's method.
+        </span>
+    </a-form-item>
+
+    <a-form-item v-if="String(inbound.settings.method || '').startsWith('2022')">
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>{{ i18n "reset" }}</span>
+                </template>
+                Detour Server Password
+                <a-icon
+                    @click="inbound.settings.detourPassword = RandomUtil.randomShadowsocksPassword(inbound.settings.method)"
+                    type="sync"
+                ></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input v-model.trim="inbound.settings.detourPassword"></a-input>
+    </a-form-item>
+</a-form>
+{{end}}

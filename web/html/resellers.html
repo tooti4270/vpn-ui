@@ -1,0 +1,1043 @@
+{{ template "page/head_start" .}}
+{{ template "page/head_end" .}}
+
+{{ template "page/body_start" .}}
+{{template "page/shell_start" . }}
+      <a-spin :spinning="spinning" :delay="300" tip='{{ i18n "loading"}}' size="large">
+        <transition name="list" appear>
+          <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
+            <a-col :span="24">
+              <a-card hoverable :style="{ marginBottom: '16px' }">
+                <div :style="{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }">
+                  <a-button type="primary" icon="plus" @click="openAdd()">
+                    {{ i18n "pages.resellers.add" }}
+                  </a-button>
+                  <a-button icon="profile" @click="openTemplates()">
+                    {{ i18n "pages.resellers.templates" }}
+                  </a-button>
+                  <a-button icon="dollar" @click="openSalesSummary()">
+                    {{ i18n "pages.resellers.salesReport" }}
+                  </a-button>
+                  <a-button icon="reload" @click="loadResellers(true)"></a-button>
+                </div>
+              </a-card>
+
+              <!-- One card per reseller, not a row. Eleven columns of levers in a
+                   fixed-width table had nowhere to put the status tag, so it broke
+                   into the balance cell; and the balance, which is the whole point
+                   of the page, read as just another narrow column. The card leads
+                   with what is left to sell and demotes the levers to spec rows,
+                   borrowing the Overview's vocabulary rather than inventing one. -->
+              <div class="bo-cards" v-if="resellers.length">
+                <!-- Sub-resellers (phase 2.5) are ordered directly under
+                     their parent by loadResellers and indented + badged, so
+                     the tree reads off the list: a sub's balance was carved
+                     out of the card above it. -->
+                <article class="bo-tile bo-rs" v-for="reseller in resellers" :key="reseller.id"
+                  :style="reseller.parentId ? { marginInlineStart: '28px' } : {}">
+                  <div class="bo-rs-head">
+                    <div :style="{ minWidth: 0 }">
+                      <div class="bo-rs-name">
+                        [[ reseller.username ]]
+                        <a-tooltip v-if="reseller.twoFactorEnable">
+                          <template slot="title">{{ i18n "pages.admins.twoFactor" }}</template>
+                          <a-icon type="lock" :style="{ marginInlineStart: '6px', color: 'var(--ok)' }"></a-icon>
+                        </a-tooltip>
+                      </div>
+                      <div class="bo-rs-sub" v-if="reseller.nickname">[[ reseller.nickname ]]</div>
+                      <div class="bo-rs-sub" v-if="reseller.parentId">
+                        <a-tag color="purple" :style="{ marginInlineEnd: 0 }">
+                          {{ i18n "pages.resellers.subOf" }} [[ reseller.parentUsername || ('#' + reseller.parentId) ]]
+                        </a-tag>
+                      </div>
+                    </div>
+                    <div :style="{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }">
+                      <a-tag :color="reseller.enable ? 'green' : 'red'" :style="{ marginInlineEnd: 0 }">
+                        [[ reseller.enable ? '{{ i18n "enabled" }}' : '{{ i18n "disabled" }}' ]]
+                      </a-tag>
+                      <!-- Cut off by the worker, not by an admin: the badge says
+                           which of the two reasons fired, and the restore is
+                           automatic once the balance/expiry is fixed. -->
+                      <a-tag v-if="reseller.autoDisabled" color="volcano" :style="{ marginInlineEnd: 0 }">
+                        [[ autoDisabledLabel(reseller) ]]
+                      </a-tag>
+                      <a-dropdown :trigger="['click']">
+                        <a-icon @click="e => e.preventDefault()" type="more"
+                          :style="{ fontSize: '16px', cursor: 'pointer' }"></a-icon>
+                        <a-menu slot="overlay" :theme="themeSwitcher.currentTheme">
+                          <a-menu-item @click="openEdit(reseller)">
+                            <a-icon type="edit"></a-icon>
+                            <span>{{ i18n "edit" }}</span>
+                          </a-menu-item>
+                          <!-- A sub's allowance moves only through its
+                               parent (the server refuses an admin recharge
+                               of a sub), so the entry is not offered here. -->
+                          <a-menu-item v-if="!reseller.parentId" @click="openRecharge(reseller)">
+                            <a-icon type="plus-circle"></a-icon>
+                            <span>{{ i18n "pages.resellers.recharge" }}</span>
+                          </a-menu-item>
+                          <a-menu-item @click="openHistory(reseller)">
+                            <a-icon type="history"></a-icon>
+                            <span>{{ i18n "pages.resellers.history" }}</span>
+                          </a-menu-item>
+                          <a-menu-item @click="openUsage(reseller)">
+                            <a-icon type="bar-chart"></a-icon>
+                            <span>{{ i18n "pages.resellers.usageReport" }}</span>
+                          </a-menu-item>
+                          <a-menu-item @click="openSilos(reseller)">
+                            <a-icon type="database"></a-icon>
+                            <span>{{ i18n "pages.resellers.silos" }}</span>
+                          </a-menu-item>
+                          <a-menu-item @click="openSales(reseller)">
+                            <a-icon type="dollar"></a-icon>
+                            <span>{{ i18n "pages.resellers.salesReport" }}</span>
+                          </a-menu-item>
+                          <a-menu-item @click="openDashboard(reseller)">
+                            <a-icon type="line-chart"></a-icon>
+                            <span>{{ i18n "pages.resellerDashboard.title" }}</span>
+                          </a-menu-item>
+                          <!-- The on-demand half of phase 1.11: reseller
+                               customers are hidden from the admin lists by
+                               default, and this is how the admin asks to see
+                               one reseller's. It lands on the Clients page
+                               narrowed to this reseller (see clients.html). -->
+                          <a-menu-item @click="viewClients(reseller)">
+                            <a-icon type="team"></a-icon>
+                            <span>{{ i18n "pages.resellers.viewClients" }}</span>
+                          </a-menu-item>
+                          <!-- A reseller that still owns accounts opens a modal asking whether to
+                               delete the accounts too or hand them to the admin; a childless one
+                               deletes straight away. -->
+                          <a-menu-item @click="delReseller(reseller)">
+                            <span :style="{ color: 'var(--error)' }">
+                              <a-icon type="delete"></a-icon>
+                              <span>{{ i18n "delete" }}</span>
+                            </span>
+                          </a-menu-item>
+                        </a-menu>
+                      </a-dropdown>
+                    </div>
+                  </div>
+
+                  <!-- Balance is read-only everywhere it appears. Editing it in place would
+                       rewrite a ledger the outstanding accounts were sold out of, so the only
+                       way to move it is Recharge, which posts a delta. -->
+                  <div class="bo-rs-bal">
+                    <template v-if="reseller.unlimited">
+                      <div class="bo-rs-bal-val">{{ i18n "pages.resellers.unlimited" }}</div>
+                      <div class="bo-rs-bal-label">
+                        {{ i18n "pages.resellers.used" }}: [[ fmtBytes(reseller.spentBytes) ]]
+                      </div>
+                    </template>
+                    <template v-else>
+                      <div class="bo-rs-bal-val" :class="reseller.availableBytes > 0 ? 'bo-ok' : 'bo-warn'">
+                        [[ fmtBytes(reseller.availableBytes) ]]
+                      </div>
+                      <div class="bo-rs-bal-label">{{ i18n "pages.resellers.available" }}</div>
+                      <a-progress :percent="usedPercent(reseller)" :show-info="false" size="small"
+                        :status="usedPercent(reseller) >= 100 ? 'exception' : 'normal'"
+                        :style="{ marginTop: '6px' }"></a-progress>
+                      <div class="bo-rs-bal-label">
+                        [[ fmtBytes(reseller.spentBytes) ]] / [[ fmtBytes(reseller.allowanceBytes) ]]
+                      </div>
+                      <!-- The low-balance warning: computed server-side in the
+                           view (available below the reseller's own threshold
+                           percent), badged here where the balance is read. -->
+                      <a-tooltip v-if="reseller.lowBalance">
+                        <template slot="title">{{ i18n "pages.resellers.lowBalanceWarning" }}</template>
+                        <a-tag color="orange" :style="{ marginTop: '6px' }">
+                          <a-icon type="warning"></a-icon>
+                          {{ i18n "pages.resellers.lowBalanceWarning" }}
+                        </a-tag>
+                      </a-tooltip>
+                    </template>
+                    <!-- Money equivalents (phase 2.7): shown only for a priced
+                         reseller, and read-only like the balance above them —
+                         money is a report on the bytes, never a second balance. -->
+                    <div class="bo-rs-bal-label" v-if="reseller.pricingEnabled" :style="{ marginTop: '6px' }">
+                      {{ i18n "pages.resellers.available" }}: [[ fmtMoney(reseller.availableMoney, reseller) ]]
+                      · {{ i18n "pages.resellers.used" }}: [[ fmtMoney(reseller.spentMoney, reseller) ]]
+                      · [[ fmtMoney(reseller.pricePerGb, reseller) ]] / GB
+                    </div>
+                  </div>
+
+                  <dl class="bo-spec">
+                    <div class="bo-spec-row">
+                      <span class="bo-spec-ico bo-spec-ico--panel"><svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-list"></use></svg></span>
+                      <dt class="bo-spec-key">{{ i18n "pages.resellers.accounts" }}</dt>
+                      <dd class="bo-spec-val num">[[ reseller.clientCount || 0 ]]</dd>
+                    </div>
+                    <!-- The subtree aggregate (phase 2.5): this reseller plus
+                         its direct subs, so a parent's card shows the whole
+                         business it funded, not only its own sales. -->
+                    <div class="bo-spec-row" v-if="reseller.subtree && reseller.subtree.subCount > 0">
+                      <span class="bo-spec-ico bo-spec-ico--panel"><svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-grid"></use></svg></span>
+                      <dt class="bo-spec-key">{{ i18n "pages.resellers.subTotals" }}</dt>
+                      <dd class="bo-spec-val num">
+                        [[ reseller.subtree.subCount ]] {{ i18n "pages.resellers.subs" }} ·
+                        [[ fmtBytes(reseller.subtree.spentBytes) ]] / [[ fmtBytes(reseller.subtree.allowanceBytes) ]] ·
+                        [[ reseller.subtree.clientCount || 0 ]] {{ i18n "pages.resellers.accounts" }}
+                      </dd>
+                    </div>
+                    <div class="bo-spec-row" v-if="!reseller.parentId">
+                      <span class="bo-spec-ico bo-spec-ico--panel"><svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-user"></use></svg></span>
+                      <dt class="bo-spec-key">{{ i18n "pages.resellers.allowSubResellers" }}</dt>
+                      <dd class="bo-spec-val" :class="reseller.allowSubResellers ? 'bo-ok' : 'bo-muted'">
+                        [[ reseller.allowSubResellers ? '{{ i18n "enabled" }}' : '{{ i18n "disabled" }}' ]]
+                      </dd>
+                    </div>
+                    <div class="bo-spec-row">
+                      <span class="bo-spec-ico bo-spec-ico--loc"><svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-grid"></use></svg></span>
+                      <dt class="bo-spec-key">{{ i18n "pages.resellers.inboundAccess" }}</dt>
+                      <dd class="bo-spec-val num">[[ (reseller.inboundIds || []).length ]]</dd>
+                    </div>
+                    <div class="bo-spec-row">
+                      <span class="bo-spec-ico bo-spec-ico--kernel"><svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-gauge"></use></svg></span>
+                      <dt class="bo-spec-key">{{ i18n "pages.resellers.daysPerGb" }}</dt>
+                      <dd class="bo-spec-val num" v-if="reseller.daysPerGb > 0">[[ reseller.daysPerGb ]]</dd>
+                      <dd class="bo-spec-val bo-muted" v-else>{{ i18n "none" }}</dd>
+                    </div>
+                    <div class="bo-spec-row">
+                      <span class="bo-spec-ico bo-spec-ico--cores"><svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-sliders"></use></svg></span>
+                      <dt class="bo-spec-key">{{ i18n "pages.resellers.minCreateGb" }}</dt>
+                      <dd class="bo-spec-val num">[[ reseller.minCreateGb || 0 ]] GB</dd>
+                    </div>
+                    <div class="bo-spec-row">
+                      <span class="bo-spec-ico bo-spec-ico--cores"><svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-sliders"></use></svg></span>
+                      <dt class="bo-spec-key">{{ i18n "pages.resellers.maxCreateGb" }}</dt>
+                      <dd class="bo-spec-val num" v-if="reseller.maxCreateGb > 0">[[ reseller.maxCreateGb ]] GB</dd>
+                      <dd class="bo-spec-val bo-muted" v-else>{{ i18n "none" }}</dd>
+                    </div>
+                    <div class="bo-spec-row">
+                      <span class="bo-spec-ico bo-spec-ico--cores"><svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-sliders"></use></svg></span>
+                      <dt class="bo-spec-key">{{ i18n "pages.resellers.minAddGb" }}</dt>
+                      <dd class="bo-spec-val num">[[ reseller.minAddGb || 0 ]] GB</dd>
+                    </div>
+                    <div class="bo-spec-row">
+                      <span class="bo-spec-ico bo-spec-ico--panel"><svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-list"></use></svg></span>
+                      <dt class="bo-spec-key">{{ i18n "pages.resellers.maxClients" }}</dt>
+                      <dd class="bo-spec-val num" v-if="reseller.maxClients > 0">[[ reseller.maxClients ]]</dd>
+                      <dd class="bo-spec-val bo-muted" v-else>{{ i18n "none" }}</dd>
+                    </div>
+                    <!-- The reseller's own deadline, formatted like every other date in
+                         the panel (IntlUtil, the Clients page's formatter). Warned once
+                         it has passed: an expired reseller cannot create new accounts. -->
+                    <div class="bo-spec-row">
+                      <span class="bo-spec-ico bo-spec-ico--os"><svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-info"></use></svg></span>
+                      <dt class="bo-spec-key">{{ i18n "pages.resellers.expireAt" }}</dt>
+                      <dd class="bo-spec-val" :class="isResellerExpired(reseller) ? 'bo-warn' : ''"
+                        v-if="reseller.expireAt > 0">[[ fmtExpireAt(reseller) ]]</dd>
+                      <dd class="bo-spec-val bo-muted" v-else>{{ i18n "none" }}</dd>
+                    </div>
+                    <div class="bo-spec-row">
+                      <span class="bo-spec-ico bo-spec-ico--virt"><svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-link"></use></svg></span>
+                      <dt class="bo-spec-key">{{ i18n "pages.resellers.allowExternalProxy" }}</dt>
+                      <dd class="bo-spec-val" :class="reseller.allowExternalProxy ? 'bo-ok' : 'bo-muted'">
+                        [[ reseller.allowExternalProxy ? '{{ i18n "enabled" }}' : '{{ i18n "disabled" }}' ]]
+                      </dd>
+                    </div>
+                    <!-- Whether this reseller may open the panel overview, which reports the
+                         whole server rather than only what they sold. Off for a new reseller. -->
+                    <div class="bo-spec-row">
+                      <span class="bo-spec-ico bo-spec-ico--os"><svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-eye"></use></svg></span>
+                      <dt class="bo-spec-key">{{ i18n "pages.resellers.allowOverview" }}</dt>
+                      <dd class="bo-spec-val" :class="reseller.allowOverview ? 'bo-ok' : 'bo-muted'">
+                        [[ reseller.allowOverview ? '{{ i18n "enabled" }}' : '{{ i18n "disabled" }}' ]]
+                      </dd>
+                    </div>
+                    <!-- Reported as the AND the server resolves it by, not as the stored
+                         column: the manage flag scopes the page above it, so with the
+                         overview withheld it grants nothing and reading "Enabled" here
+                         would describe a reseller who has it. -->
+                    <div class="bo-spec-row">
+                      <span class="bo-spec-ico bo-spec-ico--os"><svg class="bo-icon bo-icon-14" aria-hidden="true"><use href="#bo-i-pencil"></use></svg></span>
+                      <dt class="bo-spec-key">{{ i18n "pages.resellers.allowOverviewManage" }}</dt>
+                      <dd class="bo-spec-val"
+                        :class="reseller.allowOverview && reseller.allowOverviewManage ? 'bo-ok' : 'bo-muted'">
+                        [[ reseller.allowOverview && reseller.allowOverviewManage ? '{{ i18n "enabled" }}' : '{{ i18n "disabled" }}' ]]
+                      </dd>
+                    </div>
+                  </dl>
+                </article>
+              </div>
+              <a-card hoverable v-else>
+                <a-empty :description="`{{ i18n "noData" }}`"></a-empty>
+              </a-card>
+            </a-col>
+          </a-row>
+        </transition>
+      </a-spin>
+
+      <a-modal id="recharge-modal"
+        title='{{ i18n "pages.resellers.rechargeTitle" }}'
+        :visible="recharge.visible"
+        :confirm-loading="recharge.confirmLoading"
+        ok-text='{{ i18n "confirm" }}'
+        cancel-text='{{ i18n "close" }}'
+        :class="themeSwitcher.currentTheme"
+        :closable="true"
+        :mask-closable="false"
+        @ok="() => submitRecharge()"
+        @cancel="() => recharge.visible = false">
+        <a-form :colon="false" layout="vertical">
+          <a-alert type="info" show-icon :style="{ marginBottom: '12px' }"
+            message='{{ i18n "pages.resellers.rechargeDesc" }}'></a-alert>
+          <a-form-item label='{{ i18n "pages.resellers.username" }}'>
+            <span>[[ recharge.username ]]</span>
+          </a-form-item>
+          <a-form-item label='{{ i18n "pages.resellers.available" }}'>
+            <span>[[ fmtBytes(recharge.availableBytes) ]]</span>
+          </a-form-item>
+          <!-- Negative is allowed on purpose: an admin who over-credited needs to take it
+               back, and the server is the one that refuses to cut below what is already sold. -->
+          <a-form-item label='{{ i18n "pages.resellers.rechargeAmount" }}'>
+            <a-input-number v-model.number="recharge.gb" :step="1" :style="{ width: '100%' }"></a-input-number>
+          </a-form-item>
+        </a-form>
+      </a-modal>
+
+      <a-modal id="reseller-del-modal"
+        :title="delTitle"
+        :visible="del.visible"
+        :confirm-loading="del.confirmLoading"
+        ok-text='{{ i18n "delete" }}'
+        cancel-text='{{ i18n "cancel" }}'
+        ok-type="danger"
+        :class="themeSwitcher.currentTheme"
+        :closable="true"
+        :mask-closable="false"
+        @ok="() => submitDelete()"
+        @cancel="() => del.visible = false">
+        <a-alert type="warning" show-icon :style="{ marginBottom: '16px' }">
+          <template slot="message">
+            [[ del.clientCount ]] {{ i18n "pages.resellers.deleteHasAccounts" }}
+          </template>
+        </a-alert>
+        <!-- a-radio labels are single-line with a fixed height in antd-vue 1.7.8; the
+             whiteSpace/height/lineHeight overrides let the descriptions wrap. -->
+        <a-radio-group v-model="del.mode" :style="{ display: 'flex', flexDirection: 'column', gap: '12px' }">
+          <a-radio value="keep" :style="{ whiteSpace: 'normal', height: 'auto', lineHeight: '1.4' }">
+            <span :style="{ fontWeight: 600 }">{{ i18n "pages.resellers.deleteKeep" }}</span>
+            <div class="bo-muted" :style="{ marginLeft: '24px' }">{{ i18n "pages.resellers.deleteKeepDesc" }}</div>
+          </a-radio>
+          <a-radio value="cascade" :style="{ whiteSpace: 'normal', height: 'auto', lineHeight: '1.4' }">
+            <!-- var(--error), not a raw hex: the token is what the three themes
+                 (light / dark / ultra-dark) actually redefine. -->
+            <span :style="{ fontWeight: 600, color: 'var(--error)' }">{{ i18n "pages.resellers.deleteCascade" }}</span>
+            <div class="bo-muted" :style="{ marginLeft: '24px' }">{{ i18n "pages.resellers.deleteCascadeDesc" }}</div>
+          </a-radio>
+        </a-radio-group>
+      </a-modal>
+      <!-- Account templates: the ready-made account shapes resellers sell
+           from. Managed here, assigned per reseller in the reseller modal. -->
+      <a-modal id="reseller-templates-modal"
+        :title="templatesTitle"
+        :visible="templates.visible"
+        :footer="null"
+        :class="themeSwitcher.currentTheme"
+        :closable="true"
+        :mask-closable="false"
+        @cancel="() => templates.visible = false">
+        <a-button type="primary" icon="plus" @click="openTemplateAdd()" :style="{ marginBottom: '12px' }">
+          {{ i18n "pages.resellers.templateAdd" }}
+        </a-button>
+        <a-empty v-if="!templates.rows.length" :description="`{{ i18n "noData" }}`"></a-empty>
+        <div v-else :style="{ maxHeight: '55vh', overflowY: 'auto' }">
+          <div v-for="tpl in templates.rows" :key="tpl.id"
+            :style="{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', padding: '8px 0', borderBottom: '1px solid var(--hatch-widget-border, #f0f0f0)' }">
+            <div>
+              <span :style="{ fontWeight: 600 }">[[ tpl.name ]]</span>
+              <div class="bo-muted" :style="{ fontSize: '12px' }">
+                [[ fmtBytes(tpl.totalGb) ]] ·
+                [[ tpl.durationDays > 0 ? (tpl.durationDays + ' {{ i18n "pages.client.expireDays" }}') : '{{ i18n "none" }}' ]] ·
+                [[ (tpl.inboundIds || []).length ]] {{ i18n "pages.resellers.templateInbounds" }}
+                <span v-if="tpl.price > 0"> · [[ fmtMoney(tpl.price, null) ]]</span>
+              </div>
+            </div>
+            <span :style="{ display: 'flex', gap: '4px', flexShrink: 0 }">
+              <a-button size="small" icon="edit" @click="openTemplateEdit(tpl)"></a-button>
+              <a-button size="small" icon="delete" type="danger" @click="delTemplate(tpl)"></a-button>
+            </span>
+          </div>
+        </div>
+      </a-modal>
+
+      <a-modal id="reseller-template-edit-modal"
+        :title="templateForm.isEdit ? '{{ i18n "pages.resellers.templateEdit" }}' : '{{ i18n "pages.resellers.templateAdd" }}'"
+        :visible="templateForm.visible"
+        :confirm-loading="templateForm.confirmLoading"
+        ok-text='{{ i18n "confirm" }}'
+        cancel-text='{{ i18n "close" }}'
+        :class="themeSwitcher.currentTheme"
+        :closable="true"
+        :mask-closable="false"
+        @ok="() => submitTemplate()"
+        @cancel="() => templateForm.visible = false">
+        <a-form :colon="false" layout="vertical">
+          <a-form-item label='{{ i18n "pages.resellers.templateName" }}'>
+            <a-input v-model.trim="templateForm.name"></a-input>
+          </a-form-item>
+          <a-form-item label='{{ i18n "pages.resellers.templateTotalGb" }}'>
+            <a-input-number v-model.number="templateForm.totalGb" :min="0" :style="{ width: '100%' }"></a-input-number>
+          </a-form-item>
+          <a-form-item label='{{ i18n "pages.resellers.templateDurationDays" }}'>
+            <a-input-number v-model.number="templateForm.durationDays" :min="0" :style="{ width: '100%' }"></a-input-number>
+            <div class="bo-muted" :style="{ fontSize: '12px' }">{{ i18n "pages.resellers.templateDurationDaysDesc" }}</div>
+          </a-form-item>
+          <a-form-item label='{{ i18n "pages.resellers.templatePrice" }}'>
+            <a-input-number v-model.number="templateForm.price" :min="0" :step="0.01" :style="{ width: '100%' }"></a-input-number>
+            <div class="bo-muted" :style="{ fontSize: '12px' }">{{ i18n "pages.resellers.templatePriceDesc" }}</div>
+          </a-form-item>
+          <a-form-item label='{{ i18n "pages.resellers.templateInbounds" }}'>
+            <div class="bo-muted" :style="{ fontSize: '12px', marginBottom: '4px' }">{{ i18n "pages.resellers.templateInboundsDesc" }}</div>
+            <a-checkbox-group v-model="templateForm.inboundIds" :style="{ width: '100%' }">
+              <a-row>
+                <a-col :span="24" v-for="ib in allInbounds" :key="ib.id">
+                  <a-checkbox :value="ib.id">
+                    [[ ib.remark || ('#' + ib.id) ]]
+                    <a-tag :style="{ marginLeft: '4px' }">[[ ib.protocol ]]</a-tag>
+                    <span :style="{ color: '#8c8c8c' }">:[[ ib.port ]]</span>
+                  </a-checkbox>
+                </a-col>
+              </a-row>
+            </a-checkbox-group>
+          </a-form-item>
+        </a-form>
+      </a-modal>
+
+      <!-- Per-inbound balance silos (phase 2.2): one bucket per inbound,
+           charged instead of the global wallet for accounts created there. -->
+      <a-modal id="reseller-silos-modal"
+        :title="silosTitle"
+        :visible="silos.visible"
+        :footer="null"
+        :class="themeSwitcher.currentTheme"
+        :closable="true"
+        :mask-closable="false"
+        @cancel="() => silos.visible = false">
+        <a-spin :spinning="silos.loading">
+          <a-button type="primary" icon="plus" @click="openSiloAdd()" :style="{ marginBottom: '12px' }">
+            {{ i18n "pages.resellers.siloAdd" }}
+          </a-button>
+          <a-empty v-if="!silos.rows.length" :description="`{{ i18n "noData" }}`"></a-empty>
+          <div v-else :style="{ maxHeight: '55vh', overflowY: 'auto' }">
+            <div v-for="silo in silos.rows" :key="silo.id"
+              :style="{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', padding: '8px 0', borderBottom: '1px solid var(--hatch-widget-border, #f0f0f0)' }">
+              <div>
+                <span :style="{ fontWeight: 600 }">[[ silo.remark || ('#' + silo.inboundId) ]]</span>
+                <div class="bo-muted" :style="{ fontSize: '12px' }">
+                  {{ i18n "pages.resellers.available" }}: [[ fmtBytes(silo.availableBytes) ]] ·
+                  {{ i18n "pages.resellers.siloSpent" }}: [[ fmtBytes(silo.spentBytes) ]] / [[ fmtBytes(silo.allowanceBytes) ]] ·
+                  ×[[ silo.coefficient ]]
+                </div>
+              </div>
+              <span :style="{ display: 'flex', gap: '4px', flexShrink: 0 }">
+                <a-button size="small" icon="edit" @click="openSiloEdit(silo)"></a-button>
+                <a-button size="small" icon="delete" type="danger" @click="delSilo(silo)"></a-button>
+              </span>
+            </div>
+          </div>
+        </a-spin>
+      </a-modal>
+
+      <a-modal id="reseller-silo-edit-modal"
+        :title="siloForm.isEdit ? '{{ i18n "pages.resellers.siloEdit" }}' : '{{ i18n "pages.resellers.siloAdd" }}'"
+        :visible="siloForm.visible"
+        :confirm-loading="siloForm.confirmLoading"
+        ok-text='{{ i18n "confirm" }}'
+        cancel-text='{{ i18n "close" }}'
+        :class="themeSwitcher.currentTheme"
+        :closable="true"
+        :mask-closable="false"
+        @ok="() => submitSilo()"
+        @cancel="() => siloForm.visible = false">
+        <a-form :colon="false" layout="vertical">
+          <a-form-item label='{{ i18n "pages.resellers.siloInbound" }}' v-if="!siloForm.isEdit">
+            <a-select v-model="siloForm.inboundId" :style="{ width: '100%' }">
+              <a-select-option v-for="ib in siloInbounds" :key="ib.id" :value="ib.id">
+                [[ ib.remark || ('#' + ib.id) ]] ([[ ib.protocol ]]:[[ ib.port ]])
+              </a-select-option>
+            </a-select>
+          </a-form-item>
+          <a-form-item label='{{ i18n "pages.resellers.siloAllowanceGb" }}'>
+            <a-input-number v-model.number="siloForm.allowanceGb" :min="0" :style="{ width: '100%' }"></a-input-number>
+          </a-form-item>
+          <a-form-item label='{{ i18n "pages.resellers.siloCoefficient" }}'>
+            <a-input-number v-model.number="siloForm.coefficient" :min="0" :step="0.1" :style="{ width: '100%' }"></a-input-number>
+            <div class="bo-muted" :style="{ fontSize: '12px' }">{{ i18n "pages.resellers.siloCoefficientDesc" }}</div>
+          </a-form-item>
+        </a-form>
+      </a-modal>
+
+      <a-modal id="reseller-history-modal"
+        :title="historyTitle"
+        :visible="history.visible"
+        :footer="null"
+        :class="themeSwitcher.currentTheme"
+        :closable="true"
+        :mask-closable="false"
+        @cancel="() => history.visible = false">
+        <a-spin :spinning="history.loading">
+          <a-empty v-if="!history.rows.length" :description="`{{ i18n "noData" }}`"></a-empty>
+          <div v-else :style="{ maxHeight: '55vh', overflowY: 'auto' }">
+            <div v-for="row in history.rows" :key="row.id"
+              :style="{ padding: '8px 0', borderBottom: '1px solid var(--hatch-widget-border, #f0f0f0)' }">
+              <div :style="{ display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }">
+                <span :style="{ fontWeight: 600 }">[[ historyTypeLabel(row.type) ]]</span>
+                <span class="bo-muted">[[ fmtDateTime(row.createdAt) ]]</span>
+              </div>
+              <div class="bo-muted" :style="{ fontSize: '12px' }">
+                {{ i18n "pages.resellers.historyActor" }}: [[ row.actorUsername || ('#' + row.actorUserId) ]]
+                <span v-if="row.deltaBytes"> · [[ row.deltaBytes > 0 ? '+' : '' ]][[ fmtBytes(row.deltaBytes) ]]</span>
+                <span v-if="row.moneyAmount"> · [[ fmtMoney(row.moneyAmount, null) ]]</span>
+              </div>
+              <div v-if="row.detail" :style="{ fontSize: '12px', wordBreak: 'break-word' }">[[ prettyDetail(row.detail) ]]</div>
+            </div>
+          </div>
+        </a-spin>
+      </a-modal>
+
+      <a-modal id="reseller-usage-modal"
+        :title="usageTitle"
+        :visible="usage.visible"
+        :footer="null"
+        :class="themeSwitcher.currentTheme"
+        :closable="true"
+        :mask-closable="false"
+        @cancel="() => usage.visible = false">
+        <a-spin :spinning="usage.loading">
+          <template v-if="usage.report">
+            <div :style="{ marginBottom: '8px' }">
+              {{ i18n "pages.resellers.usageTotals" }}:
+              [[ fmtBytes(usage.report.totalUp + usage.report.totalDown) ]]
+              (↑ [[ fmtBytes(usage.report.totalUp) ]] · ↓ [[ fmtBytes(usage.report.totalDown) ]])
+              · {{ i18n "pages.resellers.usageAccounts" }}: [[ usage.report.clientCount ]]
+            </div>
+            <table :style="{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }">
+              <thead>
+                <tr>
+                  <th :style="{ textAlign: 'start', padding: '4px' }">{{ i18n "pages.resellers.usageInbound" }}</th>
+                  <th :style="{ textAlign: 'start', padding: '4px' }">{{ i18n "pages.resellers.usageAccounts" }}</th>
+                  <th :style="{ textAlign: 'start', padding: '4px' }">{{ i18n "pages.resellers.usageUp" }}</th>
+                  <th :style="{ textAlign: 'start', padding: '4px' }">{{ i18n "pages.resellers.usageDown" }}</th>
+                  <th :style="{ textAlign: 'start', padding: '4px' }">{{ i18n "pages.resellers.usageAllTime" }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in usage.report.perInbound" :key="row.inboundId"
+                  :style="{ borderTop: '1px solid var(--hatch-widget-border, #f0f0f0)' }">
+                  <td :style="{ padding: '4px' }">[[ row.remark || ('#' + row.inboundId) ]] <span class="bo-muted">[[ row.protocol ]]:[[ row.port ]]</span><span v-if="row.shared"> *</span></td>
+                  <td :style="{ padding: '4px' }">[[ row.clients ]]</td>
+                  <td :style="{ padding: '4px' }">[[ fmtBytes(row.up) ]]</td>
+                  <td :style="{ padding: '4px' }">[[ fmtBytes(row.down) ]]</td>
+                  <td :style="{ padding: '4px' }">[[ fmtBytes(row.allTime) ]]</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="bo-muted" v-if="usageHasShared" :style="{ fontSize: '12px', marginTop: '4px' }">
+              * {{ i18n "pages.resellers.usageSharedNote" }}
+            </div>
+            <a-divider :style="{ margin: '12px 0' }"></a-divider>
+            <a-alert v-if="!usage.report.hasDaily" type="info" show-icon
+              message='{{ i18n "pages.resellers.usageNoDaily" }}'></a-alert>
+            <table v-else :style="{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }">
+              <thead>
+                <tr>
+                  <th :style="{ textAlign: 'start', padding: '4px' }">{{ i18n "pages.resellers.usageDay" }}</th>
+                  <th :style="{ textAlign: 'start', padding: '4px' }">{{ i18n "pages.resellers.usageDailyUsed" }}</th>
+                  <th :style="{ textAlign: 'start', padding: '4px' }">{{ i18n "pages.resellers.usageCumulative" }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="point in usage.report.daily" :key="point.day"
+                  :style="{ borderTop: '1px solid var(--hatch-widget-border, #f0f0f0)' }">
+                  <td :style="{ padding: '4px' }">[[ fmtDay(point.day) ]]</td>
+                  <td :style="{ padding: '4px' }">[[ point.usedBytes < 0 ? '—' : fmtBytes(point.usedBytes) ]]</td>
+                  <td :style="{ padding: '4px' }">[[ fmtBytes(point.allTimeBytes) ]]</td>
+                </tr>
+              </tbody>
+            </table>
+          </template>
+        </a-spin>
+      </a-modal>
+      <!-- Sales report (phase 2.7): gross sales per reseller over a period —
+           accounts created, GB sold and the money snapshotted at charge time.
+           One modal serves both the per-reseller view and the all-resellers
+           summary; the rows are the same shape either way. -->
+      <a-modal id="reseller-sales-modal"
+        :title="salesTitle"
+        :visible="sales.visible"
+        :footer="null"
+        :class="themeSwitcher.currentTheme"
+        :closable="true"
+        :mask-closable="false"
+        @cancel="() => sales.visible = false">
+        <a-spin :spinning="sales.loading">
+          <div :style="{ display: 'flex', gap: '8px', alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: '12px' }">
+            <a-form-item :style="{ marginBottom: 0 }" label='{{ i18n "pages.resellers.salesFrom" }}'>
+              <input type="date" class="ant-input" v-model="sales.fromDate">
+            </a-form-item>
+            <a-form-item :style="{ marginBottom: 0 }" label='{{ i18n "pages.resellers.salesTo" }}'>
+              <input type="date" class="ant-input" v-model="sales.toDate">
+            </a-form-item>
+            <a-button type="primary" @click="reloadSales()">{{ i18n "pages.resellers.salesApply" }}</a-button>
+          </div>
+          <template v-if="sales.report">
+            <div :style="{ marginBottom: '8px' }">
+              {{ i18n "pages.resellers.salesTotals" }}:
+              [[ sales.report.accountsCreated ]] {{ i18n "pages.resellers.salesAccounts" }}
+              · [[ fmtGB(sales.report.gbSold) ]] GB
+              · [[ fmtMoney(sales.report.moneyTotal, null) ]]
+            </div>
+            <table :style="{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }">
+              <thead>
+                <tr>
+                  <th :style="{ textAlign: 'start', padding: '4px' }">{{ i18n "pages.resellers.username" }}</th>
+                  <th :style="{ textAlign: 'start', padding: '4px' }">{{ i18n "pages.resellers.salesAccounts" }}</th>
+                  <th :style="{ textAlign: 'start', padding: '4px' }">{{ i18n "pages.resellers.salesGbSold" }}</th>
+                  <th :style="{ textAlign: 'start', padding: '4px' }">{{ i18n "pages.resellers.salesMoney" }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in sales.report.rows" :key="row.resellerUserId"
+                  :style="{ borderTop: '1px solid var(--hatch-widget-border, #f0f0f0)' }">
+                  <td :style="{ padding: '4px' }">[[ row.username ]]</td>
+                  <td :style="{ padding: '4px' }">[[ row.accountsCreated ]]</td>
+                  <td :style="{ padding: '4px' }">[[ fmtGB(row.gbSold) ]]</td>
+                  <td :style="{ padding: '4px' }">[[ fmtMoney(row.moneyTotal, row) ]]</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="bo-muted" :style="{ fontSize: '12px', marginTop: '4px' }">
+              {{ i18n "pages.resellers.salesGrossNote" }}
+            </div>
+          </template>
+        </a-spin>
+      </a-modal>
+{{template "page/shell_end" . }}
+
+{{template "page/body_scripts" .}}
+{{template "component/aSidebar" .}}
+{{template "component/aThemeSwitch" .}}
+{{template "modals/resellerModal" .}}
+
+<script>
+  const app = new Vue({
+    delimiters: ['[[', ']]'],
+    mixins: [MediaQueryMixin],
+    el: '#app',
+    data: {
+      themeSwitcher,
+      pageTitle: '{{ i18n "pages.resellers.title" }}',
+      pageClass: '',
+      spinning: false,
+      resellers: [],
+      allInbounds: [],
+      recharge: { visible: false, confirmLoading: false, id: 0, username: '', availableBytes: 0, gb: 0 },
+      // Cascade-or-keep choice for deleting a reseller that still owns accounts;
+      // mode defaults to the non-destructive 'keep'.
+      del: { visible: false, confirmLoading: false, id: 0, username: '', clientCount: 0, mode: 'keep' },
+      history: { visible: false, loading: false, username: '', rows: [] },
+      usage: { visible: false, loading: false, username: '', report: null },
+      sales: { visible: false, loading: false, username: '', resellerId: 0, summary: false, report: null, fromDate: '', toDate: '' },
+      templates: { visible: false, rows: [] },
+      silos: { visible: false, loading: false, resellerId: 0, username: '', rows: [] },
+      siloForm: { visible: false, confirmLoading: false, isEdit: false, id: 0, inboundId: 0, allowanceGb: 0, coefficient: 1 },
+      templateForm: { visible: false, confirmLoading: false, isEdit: false, id: 0, name: '', totalGb: 0, durationDays: 0, price: 0, inboundIds: [] },
+    },
+    computed: {
+      // Built here in the <script> so Go JS-escapes the translation; an apostrophe
+      // in a locale would break it inside a :title HTML attribute (see recharge).
+      delTitle() {
+        return '{{ i18n "pages.resellers.del" }}' + ': ' + this.del.username;
+      },
+      historyTitle() {
+        return '{{ i18n "pages.resellers.history" }}' + ': ' + this.history.username;
+      },
+      usageTitle() {
+        return '{{ i18n "pages.resellers.usageReport" }}' + ': ' + this.usage.username;
+      },
+      salesTitle() {
+        return this.sales.summary
+          ? '{{ i18n "pages.resellers.salesReport" }}'
+          : '{{ i18n "pages.resellers.salesReport" }}' + ': ' + this.sales.username;
+      },
+      templatesTitle() {
+        return '{{ i18n "pages.resellers.templates" }}';
+      },
+      silosTitle() {
+        return '{{ i18n "pages.resellers.silos" }}' + ': ' + this.silos.username;
+      },
+      // Silos can only be added for inbounds ASSIGNED to this reseller
+      // (the server refuses anything else); the reseller modal's grant list
+      // for this reseller is the picker source.
+      siloInbounds() {
+        const r = this.resellers.find(x => x.id === this.silos.resellerId);
+        const ids = (r && r.inboundIds) || [];
+        return this.allInbounds.filter(ib => ids.includes(ib.id));
+      },
+      usageHasShared() {
+        return !!(this.usage.report && (this.usage.report.perInbound || []).some(r => r.shared));
+      },
+    },
+    methods: {
+      async loadResellers(showSpin) {
+        if (showSpin) this.spinning = true;
+        const msg = await HttpUtil.get('/panel/resellers/list');
+        this.spinning = false;
+        if (!msg || !msg.success) return;
+        // Tree order (phase 2.5): each sub directly under its parent,
+        // whatever order the ids came back in. A sub whose parent is not
+        // in this caller's list (cannot happen through manageable's
+        // scoping, but cheap to survive) keeps its natural place at the
+        // end rather than vanishing.
+        const list = msg.obj || [];
+        const tops = list.filter(r => !r.parentId);
+        const subsBy = {};
+        list.filter(r => r.parentId).forEach(r => {
+          (subsBy[r.parentId] = subsBy[r.parentId] || []).push(r);
+        });
+        const ordered = [];
+        tops.forEach(r => {
+          ordered.push(r);
+          (subsBy[r.id] || []).forEach(s => ordered.push(s));
+        });
+        list.forEach(r => {
+          if (r.parentId && !tops.some(t => t.id === r.parentId)) ordered.push(r);
+        });
+        this.resellers = ordered;
+      },
+      async loadInbounds() {
+        const msg = await HttpUtil.get('/panel/resellers/inbounds');
+        if (msg && msg.success) this.allInbounds = msg.obj || [];
+      },
+      async loadTemplates() {
+        const msg = await HttpUtil.get('/panel/resellers/templates');
+        if (msg && msg.success) this.templates.rows = msg.obj || [];
+      },
+      openTemplates() {
+        this.templates.visible = true;
+        this.loadTemplates();
+      },
+      openTemplateAdd() {
+        this.templateForm = { visible: true, confirmLoading: false, isEdit: false, id: 0, name: '', totalGb: 0, durationDays: 0, price: 0, inboundIds: [] };
+      },
+      openTemplateEdit(tpl) {
+        this.templateForm = {
+          visible: true, confirmLoading: false, isEdit: true, id: tpl.id,
+          name: tpl.name || '',
+          // Stored as bytes, entered as whole GB like every other lever here.
+          totalGb: Math.round((Number(tpl.totalGb) || 0) / 1073741824),
+          durationDays: Number(tpl.durationDays) || 0,
+          price: Number(tpl.price) || 0,
+          inboundIds: (tpl.inboundIds || []).slice(),
+        };
+      },
+      async submitTemplate() {
+        const f = this.templateForm;
+        const payload = {
+          name: f.name, totalGb: Number(f.totalGb) || 0,
+          durationDays: Number(f.durationDays) || 0,
+          price: Number(f.price) || 0,
+          inboundIds: (f.inboundIds || []).length ? f.inboundIds : [''],
+        };
+        f.confirmLoading = true;
+        const msg = await HttpUtil.post(f.isEdit ? '/panel/resellers/templates/update/' + f.id : '/panel/resellers/templates/add', payload);
+        f.confirmLoading = false;
+        if (msg && msg.success) {
+          f.visible = false;
+          await this.loadTemplates();
+        }
+      },
+      delTemplate(tpl) {
+        this.$confirm({
+          title: '{{ i18n "pages.resellers.templateDel" }}' + ': ' + tpl.name,
+          content: '{{ i18n "pages.resellers.templateDeleteConfirm" }}',
+          class: themeSwitcher.currentTheme,
+          okText: '{{ i18n "delete" }}',
+          cancelText: '{{ i18n "cancel" }}',
+          onOk: async () => {
+            const msg = await HttpUtil.post('/panel/resellers/templates/del/' + tpl.id);
+            if (msg && msg.success) await this.loadTemplates();
+          },
+        });
+      },
+      // Called as a method rather than passed around as a reference: sizeFormat reads
+      // this.ONE_KB off the class, so a detached copy formats every size as NaN.
+      fmtBytes(bytes) {
+        return SizeFormatter.sizeFormat(Number(bytes) || 0);
+      },
+      // ExpireAt is unix SECONDS on the wire; IntlUtil.formatDate takes the
+      // milliseconds every other date in the panel is carried in.
+      fmtExpireAt(reseller) {
+        return IntlUtil.formatDate((Number(reseller.expireAt) || 0) * 1000);
+      },
+      isResellerExpired(reseller) {
+        return reseller.expireAt > 0 && reseller.expireAt * 1000 <= Date.now();
+      },
+      usedPercent(reseller) {
+        const total = Number(reseller.allowanceBytes) || 0;
+        if (total <= 0) return 0;
+        const spent = Number(reseller.spentBytes) || 0;
+        return Math.min(100, Math.round((spent / total) * 100));
+      },
+      openAdd() {
+        resellerModal.show({
+          title: '{{ i18n "pages.resellers.add" }}',
+          allInbounds: this.allInbounds,
+          allTemplates: this.templates.rows,
+          isEdit: false,
+          confirm: async (reseller) => {
+            resellerModal.loading();
+            const msg = await HttpUtil.post('/panel/resellers/add', resellerModal.toPayload(reseller));
+            resellerModal.loading(false);
+            if (msg && msg.success) {
+              resellerModal.close();
+              await this.loadResellers();
+            }
+          },
+        });
+      },
+      openEdit(reseller) {
+        resellerModal.show({
+          title: '{{ i18n "pages.resellers.edit" }}',
+          allInbounds: this.allInbounds,
+          allTemplates: this.templates.rows,
+          reseller,
+          isEdit: true,
+          confirm: async (edited) => {
+            resellerModal.loading();
+            const msg = await HttpUtil.post('/panel/resellers/update/' + reseller.id, resellerModal.toPayload(edited));
+            resellerModal.loading(false);
+            if (msg && msg.success) {
+              resellerModal.close();
+              await this.loadResellers();
+            }
+          },
+        });
+      },
+      openRecharge(reseller) {
+        this.recharge = {
+          visible: true,
+          confirmLoading: false,
+          id: reseller.id,
+          username: reseller.username,
+          availableBytes: Number(reseller.availableBytes) || 0,
+          gb: 0,
+        };
+      },
+      async submitRecharge() {
+        const gb = Number(this.recharge.gb) || 0;
+        if (gb === 0) {
+          this.recharge.visible = false;
+          return;
+        }
+        this.recharge.confirmLoading = true;
+        const msg = await HttpUtil.post('/panel/resellers/recharge/' + this.recharge.id, { gb });
+        this.recharge.confirmLoading = false;
+        if (msg && msg.success) {
+          this.recharge.visible = false;
+          await this.loadResellers();
+        }
+      },
+      delReseller(reseller) {
+        // Still owns accounts: ask whether to delete them too or hand them back to
+        // the admin. Otherwise delete straight away.
+        if (reseller.clientCount > 0) {
+          this.del = {
+            visible: true, confirmLoading: false, id: reseller.id,
+            username: reseller.username, clientCount: reseller.clientCount, mode: 'keep',
+          };
+          return;
+        }
+        this.$confirm({
+          title: '{{ i18n "pages.resellers.del" }}' + ': ' + reseller.username,
+          content: '{{ i18n "pages.resellers.deleteConfirm" }}',
+          class: themeSwitcher.currentTheme,
+          okText: '{{ i18n "delete" }}',
+          cancelText: '{{ i18n "cancel" }}',
+          onOk: async () => {
+            const msg = await HttpUtil.post('/panel/resellers/del/' + reseller.id);
+            if (msg && msg.success) await this.loadResellers();
+          },
+        });
+      },
+      fmtDateTime(sec) {
+        return IntlUtil.formatDate((Number(sec) || 0) * 1000);
+      },
+      fmtDay(sec) {
+        return IntlUtil.formatDate((Number(sec) || 0) * 1000);
+      },
+      autoDisabledLabel(reseller) {
+        return reseller.autoDisabledReason === 'expired'
+          ? '{{ i18n "pages.resellers.autoDisabledExpired" }}'
+          : '{{ i18n "pages.resellers.autoDisabledExhausted" }}';
+      },
+      historyTypeLabel(type) {
+        switch (type) {
+          case 'create': return '{{ i18n "pages.resellers.typeCreate" }}';
+          case 'recharge': return '{{ i18n "pages.resellers.typeRecharge" }}';
+          case 'limit_change': return '{{ i18n "pages.resellers.typeLimitChange" }}';
+          case 'delete': return '{{ i18n "pages.resellers.typeDelete" }}';
+          case 'low_balance': return '{{ i18n "pages.resellers.typeLowBalance" }}';
+          case 'cutoff': return '{{ i18n "pages.resellers.typeCutoff" }}';
+          case 'restore': return '{{ i18n "pages.resellers.typeRestore" }}';
+          case 'silo_change': return '{{ i18n "pages.resellers.typeSiloChange" }}';
+          case 'sale': return '{{ i18n "pages.resellers.typeSale" }}';
+          case 'sub_fund': return '{{ i18n "pages.resellers.typeSubFund" }}';
+          case 'sub_recover': return '{{ i18n "pages.resellers.typeSubRecover" }}';
+          default: return type;
+        }
+      },
+      // Detail is a JSON snapshot; render it readably rather than raw. A
+      // snapshot that will not parse is shown as-is instead of vanishing.
+      prettyDetail(detail) {
+        try {
+          const obj = JSON.parse(detail);
+          const parts = [];
+          const walk = (prefix, v) => {
+            if (v && typeof v === 'object') {
+              Object.keys(v).forEach(k => walk(prefix ? prefix + '.' + k : k, v[k]));
+            } else {
+              parts.push(prefix + ': ' + v);
+            }
+          };
+          walk('', obj);
+          return parts.join(' · ');
+        } catch (e) {
+          return detail;
+        }
+      },
+      async openSilos(reseller) {
+        this.silos = { visible: true, loading: true, resellerId: reseller.id, username: reseller.username, rows: [] };
+        await this.loadSilos();
+      },
+      async loadSilos() {
+        this.silos.loading = true;
+        const msg = await HttpUtil.get('/panel/resellers/silos/' + this.silos.resellerId);
+        this.silos.loading = false;
+        if (msg && msg.success) this.silos.rows = msg.obj || [];
+      },
+      openSiloAdd() {
+        const first = this.siloInbounds[0];
+        this.siloForm = { visible: true, confirmLoading: false, isEdit: false, id: 0, inboundId: first ? first.id : 0, allowanceGb: 0, coefficient: 1 };
+      },
+      openSiloEdit(silo) {
+        this.siloForm = {
+          visible: true, confirmLoading: false, isEdit: true, id: silo.id,
+          inboundId: silo.inboundId,
+          allowanceGb: (Number(silo.allowanceBytes) || 0) / 1073741824,
+          coefficient: Number(silo.coefficient) || 1,
+        };
+      },
+      async submitSilo() {
+        const f = this.siloForm;
+        const payload = { inboundId: f.inboundId, allowanceGb: Number(f.allowanceGb) || 0, coefficient: Number(f.coefficient) || 1 };
+        f.confirmLoading = true;
+        const msg = await HttpUtil.post(f.isEdit ? '/panel/resellers/silos/update/' + f.id : '/panel/resellers/silos/add/' + this.silos.resellerId, payload);
+        f.confirmLoading = false;
+        if (msg && msg.success) {
+          f.visible = false;
+          await this.loadSilos();
+          await this.loadResellers();
+        }
+      },
+      delSilo(silo) {
+        this.$confirm({
+          title: '{{ i18n "pages.resellers.siloDel" }}' + ': ' + (silo.remark || ('#' + silo.inboundId)),
+          content: '{{ i18n "pages.resellers.siloDeleteConfirm" }}',
+          class: themeSwitcher.currentTheme,
+          okText: '{{ i18n "delete" }}',
+          cancelText: '{{ i18n "cancel" }}',
+          onOk: async () => {
+            const msg = await HttpUtil.post('/panel/resellers/silos/del/' + silo.id);
+            if (msg && msg.success) await this.loadSilos();
+          },
+        });
+      },
+      async openHistory(reseller) {
+        this.history = { visible: true, loading: true, username: reseller.username, rows: [] };
+        const msg = await HttpUtil.get('/panel/resellers/history/' + reseller.id);
+        this.history.loading = false;
+        if (msg && msg.success) this.history.rows = msg.obj || [];
+      },
+      async openUsage(reseller) {
+        this.usage = { visible: true, loading: true, username: reseller.username, report: null };
+        const msg = await HttpUtil.get('/panel/resellers/usage/' + reseller.id);
+        this.usage.loading = false;
+        if (msg && msg.success) this.usage.report = msg.obj;
+      },
+      // Money is shown with the panel's currency label when one is set (the
+      // label rides on the reseller/report rows themselves), else bare.
+      fmtMoney(amount, row) {
+        const n = Number(amount) || 0;
+        const label = (row && row.currencyLabel) ||
+          (this.sales.report && this.sales.report.currencyLabel) ||
+          (this.resellers[0] && this.resellers[0].currencyLabel) || '';
+        const s = (Math.round(n * 100) / 100).toLocaleString();
+        return label ? s + ' ' + label : s;
+      },
+      fmtGB(gb) {
+        return (Math.round((Number(gb) || 0) * 100) / 100).toLocaleString();
+      },
+      // Date inputs speak local calendar days; the report speaks unix
+      // seconds, inclusive on both ends (to = the END of the picked day).
+      salesQuery() {
+        let q = '';
+        if (this.sales.fromDate) {
+          const ms = new Date(this.sales.fromDate + 'T00:00:00').getTime();
+          if (!isNaN(ms)) q += (q ? '&' : '?') + 'from=' + Math.floor(ms / 1000);
+        }
+        if (this.sales.toDate) {
+          const ms = new Date(this.sales.toDate + 'T00:00:00').getTime();
+          if (!isNaN(ms)) q += (q ? '&' : '?') + 'to=' + Math.floor(ms / 1000 + 86399);
+        }
+        return q;
+      },
+      async reloadSales() {
+        this.sales.loading = true;
+        const url = this.sales.summary
+          ? '/panel/resellers/salesSummary'
+          : '/panel/resellers/sales/' + this.sales.resellerId;
+        const msg = await HttpUtil.get(url + this.salesQuery());
+        this.sales.loading = false;
+        if (msg && msg.success) this.sales.report = msg.obj;
+      },
+      // The sales dashboard page (phase 2.9) in its admin view: the id in
+      // the query is re-scoped by the dashboard endpoint (manageable), so
+      // this link is a convenience, not a grant.
+      openDashboard(reseller) {
+        window.location.href = basePath + 'panel/reseller-dashboard?resellerId=' + reseller.id;
+      },
+      openSales(reseller) {
+        this.sales = { visible: true, loading: true, username: reseller.username, resellerId: reseller.id, summary: false, report: null, fromDate: '', toDate: '' };
+        this.reloadSales();
+      },
+      openSalesSummary() {
+        this.sales = { visible: true, loading: true, username: '', resellerId: 0, summary: true, report: null, fromDate: '', toDate: '' };
+        this.reloadSales();
+      },
+      // Lands on the Clients page narrowed to this reseller's accounts.
+      // The endpoint re-checks PermManageResellers + creator scoping
+      // server-side, so this link is a convenience, not the gate.
+      viewClients(reseller) {
+        window.location.href = basePath + 'panel/clients?resellerId=' + reseller.id;
+      },
+      async submitDelete() {
+        this.del.confirmLoading = true;
+        const msg = await HttpUtil.post('/panel/resellers/del/' + this.del.id, { mode: this.del.mode });
+        this.del.confirmLoading = false;
+        if (msg && msg.success) {
+          this.del.visible = false;
+          await this.loadResellers();
+        }
+      },
+    },
+    async mounted() {
+      await this.loadInbounds();
+      await this.loadTemplates();
+      await this.loadResellers(true);
+    },
+  });
+</script>
+{{ template "page/body_end" .}}

@@ -1,0 +1,114 @@
+{{ template "page/head_start" .}}
+{{ template "page/head_end" .}}
+
+{{ template "page/body_start" .}}
+{{template "page/shell_start" . }}
+      <a-spin :spinning="spinning" :delay="300" tip='{{ i18n "loading"}}' size="large">
+        <transition name="list" appear>
+          <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
+            <a-col :span="24">
+
+              <!-- The Guide is a static, server-rendered explanation of the
+                   reseller system in plain words. It has no API behind it:
+                   the text is i18n content, so it follows the panel language
+                   like every other page. Visible to every logged-in user —
+                   it documents features admins and resellers both use. -->
+              <a-card hoverable :style="{ marginBottom: '16px' }">
+                <div :style="{ fontSize: '18px', fontWeight: 600, marginBottom: '8px' }">
+                  <a-icon type="book"></a-icon>
+                  {{ i18n "pages.guide.title" }}
+                </div>
+                <p :style="{ marginBottom: 0 }">{{ i18n "pages.guide.intro" }}</p>
+              </a-card>
+
+              <a-card hoverable :title='`{{ i18n "pages.guide.hBalance" }}`' :style="{ marginBottom: '16px' }">
+                <h4>{{ i18n "pages.guide.i13Title" }}</h4>
+                <p>{{ i18n "pages.guide.i13Body" }}</p>
+                <h4>{{ i18n "pages.guide.i5Title" }}</h4>
+                <p>{{ i18n "pages.guide.i5Body" }}</p>
+                <h4>{{ i18n "pages.guide.i19Title" }}</h4>
+                <p>{{ i18n "pages.guide.i19Body" }}</p>
+                <h4>{{ i18n "pages.guide.i11Title" }}</h4>
+                <p>{{ i18n "pages.guide.i11Body" }}</p>
+                <h4>{{ i18n "pages.guide.i12Title" }}</h4>
+                <p :style="{ marginBottom: 0 }">{{ i18n "pages.guide.i12Body" }}</p>
+              </a-card>
+
+              <a-card hoverable :title='`{{ i18n "pages.guide.hCaps" }}`' :style="{ marginBottom: '16px' }">
+                <h4>{{ i18n "pages.guide.i1Title" }}</h4>
+                <p>{{ i18n "pages.guide.i1Body" }}</p>
+                <h4>{{ i18n "pages.guide.i2Title" }}</h4>
+                <p>{{ i18n "pages.guide.i2Body" }}</p>
+                <h4>{{ i18n "pages.guide.i3Title" }}</h4>
+                <p>{{ i18n "pages.guide.i3Body" }}</p>
+                <h4>{{ i18n "pages.guide.i4Title" }}</h4>
+                <p>{{ i18n "pages.guide.i4Body" }}</p>
+                <h4>{{ i18n "pages.guide.i17Title" }}</h4>
+                <p>{{ i18n "pages.guide.i17Body" }}</p>
+                <h4>{{ i18n "pages.guide.i10Title" }}</h4>
+                <p :style="{ marginBottom: 0 }">{{ i18n "pages.guide.i10Body" }}</p>
+              </a-card>
+
+              <a-card hoverable :title='`{{ i18n "pages.guide.hSales" }}`' :style="{ marginBottom: '16px' }">
+                <h4>{{ i18n "pages.guide.i9Title" }}</h4>
+                <p>{{ i18n "pages.guide.i9Body" }}</p>
+                <h4>{{ i18n "pages.guide.i18Title" }}</h4>
+                <p>{{ i18n "pages.guide.i18Body" }}</p>
+                <h4>{{ i18n "pages.guide.i7Title" }}</h4>
+                <p>{{ i18n "pages.guide.i7Body" }}</p>
+                <h4>{{ i18n "pages.guide.i8Title" }}</h4>
+                <p :style="{ marginBottom: 0 }">{{ i18n "pages.guide.i8Body" }}</p>
+              </a-card>
+
+              <a-card hoverable :title='`{{ i18n "pages.guide.hSub" }}`' :style="{ marginBottom: '16px' }">
+                <h4>{{ i18n "pages.guide.i16Title" }}</h4>
+                <p :style="{ marginBottom: 0 }">{{ i18n "pages.guide.i16Body" }}</p>
+              </a-card>
+
+              <a-card hoverable :title='`{{ i18n "pages.guide.hBot" }}`' :style="{ marginBottom: '16px' }">
+                <h4>{{ i18n "pages.guide.i14Title" }}</h4>
+                <p>{{ i18n "pages.guide.i14Body" }}</p>
+                <h4>{{ i18n "pages.guide.i15Title" }}</h4>
+                <p :style="{ marginBottom: 0 }">{{ i18n "pages.guide.i15Body" }}</p>
+              </a-card>
+
+              <a-card hoverable :title='`{{ i18n "pages.guide.hReports" }}`'>
+                <h4>{{ i18n "pages.guide.i6Title" }}</h4>
+                <p>{{ i18n "pages.guide.i6Body" }}</p>
+                <h4>{{ i18n "pages.guide.i20Title" }}</h4>
+                <p :style="{ marginBottom: 0 }">{{ i18n "pages.guide.i20Body" }}</p>
+              </a-card>
+
+              <a-card hoverable :title='`{{ i18n "pages.guide.hCore" }}`'>
+                <h4>{{ i18n "pages.guide.i21Title" }}</h4>
+                <p>{{ i18n "pages.guide.i21Body" }}</p>
+                <h4>{{ i18n "pages.guide.i22Title" }}</h4>
+                <p>{{ i18n "pages.guide.i22Body" }}</p>
+                <h4>{{ i18n "pages.guide.i23Title" }}</h4>
+                <p :style="{ marginBottom: 0 }">{{ i18n "pages.guide.i23Body" }}</p>
+              </a-card>
+
+            </a-col>
+          </a-row>
+        </transition>
+      </a-spin>
+{{template "page/shell_end" . }}
+
+{{template "page/body_scripts" .}}
+{{template "component/aSidebar" .}}
+{{template "component/aThemeSwitch" .}}
+
+<script>
+  const app = new Vue({
+    delimiters: ['[[', ']]'],
+    mixins: [MediaQueryMixin],
+    el: '#app',
+    data: {
+      themeSwitcher,
+      pageTitle: '{{ i18n "pages.guide.title" }}',
+      pageClass: '',
+      spinning: false,
+    },
+  });
+</script>
+{{ template "page/body_end" .}}
