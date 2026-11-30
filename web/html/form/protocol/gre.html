@@ -1,0 +1,168 @@
+{{define "form/gre"}}
+<a-form
+    :colon="false"
+    :label-col="{ md: {span:8} }"
+    :wrapper-col="{ md: {span:14} }"
+>
+    <a-divider :style="{ margin: '8px 0 16px' }"></a-divider>
+    <!-- Label kept to the bare acronym and the expansion moved beside the switch: at this
+         label-col width "FOU (UDP encapsulation)" wrapped onto a second line, which then
+         sat below the switch instead of beside it. -->
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.gre.fouTip" }}</template>
+                FOU
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-switch v-model="inbound.settings.fouEnable"></a-switch>
+        <span :style="{ marginLeft: '8px', color: '#888' }">{{ i18n "pages.inbounds.form.gre.fouLabel" }}</span>
+    </a-form-item>
+    <a-form-item v-if="inbound.settings.fouEnable">
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.gre.fouPortTip" }}</template>{{ i18n "pages.inbounds.form.gre.fouPortLabel" }}<a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input-number
+            v-model.number="inbound.settings.fouPort"
+            :min="1" :max="65535" style="width: 130px"
+        ></a-input-number>
+    </a-form-item>
+</a-form>
+{{end}}
+{{define "form/gre/network"}}
+<a-form
+    :colon="false"
+    :label-col="{ md: {span:8} }"
+    :wrapper-col="{ md: {span:14} }"
+>
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.shared.ipRangeAuto" }}</template>{{ i18n "pages.inbounds.form.shared.ipRange" }}<a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <template v-if="inbound.settings.ipRanges && inbound.settings.ipRanges.length">
+            <a-input
+                v-for="(r, i) in inbound.settings.ipRanges"
+                :key="i"
+                :value="r"
+                read-only
+                :style="{ marginBottom: '4px' }"
+            ></a-input>
+        </template>
+        <span v-else :style="{ color: '#888' }">{{ i18n "pages.inbounds.form.shared.ipRangeAssigned" }}</span>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.gre.mtuTip" }}</template>{{ i18n "pages.inbounds.form.shared.mtu" }}<a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input-number
+            v-model.number="inbound.settings.mtu"
+            :min="0"
+            :max="1500"
+            style="width: 110px"
+        ></a-input-number>
+        <span :style="{ marginLeft: '8px', color: '#888' }">{{ i18n "pages.inbounds.form.gre.mtuKernel" }}</span>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.gre.ttlTip" }}</template>
+                TTL
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input-number
+            v-model.number="inbound.settings.ttl"
+            :min="1"
+            :max="255"
+            style="width: 110px"
+        ></a-input-number>
+    </a-form-item>
+</a-form>
+{{end}}
+{{define "form/gre/security"}}
+<a-form
+    :colon="false"
+    :label-col="{ md: {span:8} }"
+    :wrapper-col="{ md: {span:14} }"
+>
+    <a-divider :style="{ margin: '8px 0 16px' }"></a-divider>
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.gre.ipsecTip" }}</template>{{ i18n "pages.inbounds.form.l2tp.ipsecLabel" }}<a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-switch v-model="inbound.settings.ipsecEnable"></a-switch>
+    </a-form-item>
+    <!-- Acronym only, same reason as FOU below: "IPsec Pre-Shared Key" wrapped onto a
+         second line at this label-col width and dropped below the input box. -->
+    <a-form-item v-if="inbound.settings.ipsecEnable">
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.gre.ipsecPskTip" }}</template>{{ i18n "pages.inbounds.form.l2tp.ipsecPskLabel" }}<a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input v-model.trim="inbound.settings.ipsecPsk"></a-input>
+    </a-form-item>
+    <a-form-item v-if="inbound.settings.ipsecEnable">
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.gre.allowUnencTip" }}</template>{{ i18n "pages.inbounds.form.gre.allowUnencLabel" }}<a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-switch v-model="inbound.settings.allowRaw"></a-switch>
+    </a-form-item>
+
+</a-form>
+{{end}}
+{{define "form/gre/access"}}
+<a-form
+    :colon="false"
+    :label-col="{ md: {span:8} }"
+    :wrapper-col="{ md: {span:14} }"
+>
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.gre.peersDesc" }}</template>{{ i18n "pages.inbounds.form.shared.userLimit" }}<a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input-number
+            :value="inbound.settings.userLimit"
+            @change="inbound.settings.userLimit = Math.max(0, Math.min(64, Math.floor($event || 0)))"
+            :min="0" :max="64" :step="1" :precision="0" style="width: 90px"
+        ></a-input-number>
+        <span :style="{ marginLeft: '8px', color: '#888' }">{{ i18n "pages.inbounds.form.gre.peersUnit" }}</span>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.shared.clientToClientTip" }}</template>{{ i18n "pages.inbounds.form.shared.clientToClient" }}<a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-switch
+            v-model="inbound.settings.clientToClient"
+            @change="val => { if (!val) inbound.settings.crossInbound = false }"
+        ></a-switch>
+    </a-form-item>
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.shared.crossInboundTip" }}</template>{{ i18n "pages.inbounds.form.shared.crossInbound" }}<a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-switch
+            v-model="inbound.settings.crossInbound"
+            :disabled="!inbound.settings.clientToClient"
+        ></a-switch>
+    </a-form-item>
+
+</a-form>
+{{end}}

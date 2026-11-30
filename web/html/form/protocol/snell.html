@@ -1,0 +1,71 @@
+{{define "form/snell"}}
+<a-collapse activeKey="0" v-for="(client, index) in inbound.settings.snells.slice(0,1)" v-if="!isEdit">
+    <a-collapse-panel header='{{ i18n "pages.inbounds.client" }}'>
+        {{template "form/client"}}
+    </a-collapse-panel>
+</a-collapse>
+<a-collapse v-else>
+    <a-collapse-panel :header="'{{ i18n "pages.client.clientCount"}} : ' + inbound.settings.snells.length">
+        <table width="100%">
+            <tr class="client-table-header">
+                <th>{{ i18n "pages.inbounds.email" }}</th>
+                <th>{{ i18n "pages.inbounds.form.snell.userkey" }}</th>
+            </tr>
+            <tr v-for="(client, index) in inbound.settings.snells"
+                :class="index % 2 == 1 ? 'client-table-odd-row' : ''">
+                <td>[[ client.email ]]</td>
+                <td>[[ client.snellUserkey ]]</td>
+            </tr>
+        </table>
+    </a-collapse-panel>
+</a-collapse>
+<a-form
+    :colon="false"
+    :label-col="{ md: {span:8} }"
+    :wrapper-col="{ md: {span:14} }"
+>
+    <!-- Snell is served by the built-in sing-box engine (its snell v5
+         server), not by the Xray core. Accounts authenticate with the
+         shared PSK below PLUS their own userkey: a client presenting
+         only the PSK (the mihomo shape) cannot get through a server
+         that has accounts on it. -->
+    <a-alert
+        type="info"
+        show-icon
+        :style="{ marginBottom: '16px' }"
+        message='{{ i18n "pages.inbounds.form.snell.alertMsg" }}'
+        description='{{ i18n "pages.inbounds.form.snell.alertDesc" }}'
+    ></a-alert>
+
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">
+                    <span>{{ i18n "reset" }}</span>
+                </template>{{ i18n "pages.inbounds.form.snell.pskLabel" }}<a-icon
+                    @click="inbound.settings.psk = RandomUtil.randomSeq(24)"
+                    type="sync"
+                ></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input v-model.trim="inbound.settings.psk"></a-input>
+    </a-form-item>
+
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.snell.obfsTip" }}</template>{{ i18n "pages.inbounds.form.snell.obfsLabel" }}<a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-select
+            v-model="inbound.settings.obfsMode"
+            :dropdown-class-name="themeSwitcher.currentTheme"
+            :style="{ width: '160px' }"
+        >
+            <a-select-option value="off">off</a-select-option>
+            <a-select-option value="http">http</a-select-option>
+            <a-select-option value="tls">tls</a-select-option>
+        </a-select>
+    </a-form-item>
+</a-form>
+{{end}}

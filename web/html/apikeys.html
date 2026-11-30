@@ -1,0 +1,155 @@
+{{ template "page/head_start" .}}
+{{ template "page/head_end" .}}
+
+{{ template "page/body_start" .}}
+{{template "page/shell_start" . }}
+      <a-spin :spinning="spinning" :delay="300" tip='{{ i18n "loading"}}' size="large">
+        <transition name="list" appear>
+          <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
+            <a-col :span="24">
+              <a-card hoverable :style="{ marginBottom: '16px' }">
+                <div :style="{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }">
+                  <a-button type="primary" icon="plus" @click="createVisible = true">
+                    {{ i18n "pages.apikeys.create" }}
+                  </a-button>
+                  <a-button icon="reload" @click="loadKeys(true)"></a-button>
+                </div>
+                <p :style="{ marginTop: '12px', marginBottom: 0 }">{{ i18n "pages.apikeys.intro" }}</p>
+              </a-card>
+
+              <a-card hoverable :bodyStyle="{ padding: 0 }">
+                <a-table :columns="columns" :row-key="r => r.id" :data-source="keys"
+                  :scroll="isMobile ? {} : { x: 700 }" :pagination="false" bordered
+                  :locale='{ emptyText: `{{ i18n "noData" }}` }'>
+                  <template slot="prefix" slot-scope="text, key">
+                    <span class="num">[[ key.prefix ]]…</span>
+                  </template>
+                  <template slot="createdAt" slot-scope="text, key">
+                    <span>[[ formatTime(key.createdAt) ]]</span>
+                  </template>
+                  <template slot="lastUsedAt" slot-scope="text, key">
+                    <span v-if="key.lastUsedAt">[[ formatTime(key.lastUsedAt) ]]</span>
+                    <span v-else :style="{ color: 'var(--muted, #8c8c8c)' }">{{ i18n "pages.apikeys.neverUsed" }}</span>
+                  </template>
+                  <template slot="status" slot-scope="text, key">
+                    <span v-if="key.revoked" :style="{ color: 'var(--error)' }">{{ i18n "pages.apikeys.revoked" }}</span>
+                    <span v-else>{{ i18n "pages.apikeys.active" }}</span>
+                  </template>
+                  <template slot="action" slot-scope="text, key">
+                    <a-button v-if="!key.revoked" size="small" @click="revokeKey(key)">
+                      {{ i18n "pages.apikeys.revoke" }}
+                    </a-button>
+                  </template>
+                </a-table>
+              </a-card>
+            </a-col>
+          </a-row>
+        </transition>
+      </a-spin>
+
+      <!-- Create: ask only for a name. The plaintext comes back in the
+           response and is handed to the "shown once" dialog below; it is
+           never stored in this page's state beyond that dialog. -->
+      <a-modal :visible="createVisible" title="{{ i18n "pages.apikeys.create" }}"
+        :ok-text='{{ i18n "create" }}' :cancel-text='{{ i18n "cancel" }}'
+        @ok="createKey" @cancel="createVisible = false">
+        <a-form :label-col="{ span: 6 }" :wrapper-col="{ span: 18 }">
+          <a-form-item :label='{{ i18n "pages.apikeys.name" }}'>
+            <a-input v-model="newName" placeholder="{{ i18n "pages.apikeys.namePlaceholder" }}"
+              @pressEnter="createKey"></a-input>
+          </a-form-item>
+        </a-form>
+      </a-modal>
+
+      <!-- The plaintext key, shown exactly once. Closing this dialog is the
+           last time the key exists anywhere in the panel: the server kept
+           only its hash. -->
+      <a-modal :visible="!!createdKey" title="{{ i18n "pages.apikeys.createdTitle" }}"
+        :footer="null" @cancel="createdKey = ''">
+        <a-alert type="warning" show-icon message="{{ i18n "pages.apikeys.shownOnce" }}"
+          :style="{ marginBottom: '12px' }"></a-alert>
+        <a-input :value="createdKey" read-only>
+          <a-button slot="addonAfter" icon="copy" @click="copyCreated">{{ i18n "copy" }}</a-button>
+        </a-input>
+      </a-modal>
+{{template "page/shell_end" . }}
+
+{{template "page/body_scripts" .}}
+{{template "component/aSidebar" .}}
+{{template "component/aThemeSwitch" .}}
+
+<script>
+  const columns = [
+    { title: '{{ i18n "pages.apikeys.name" }}', dataIndex: 'name', align: 'left', width: 180 },
+    { title: '{{ i18n "pages.apikeys.prefix" }}', align: 'left', width: 140, scopedSlots: { customRender: 'prefix' } },
+    { title: '{{ i18n "pages.apikeys.created" }}', align: 'center', width: 170, scopedSlots: { customRender: 'createdAt' } },
+    { title: '{{ i18n "pages.apikeys.lastUsed" }}', align: 'center', width: 170, scopedSlots: { customRender: 'lastUsedAt' } },
+    { title: '{{ i18n "status" }}', align: 'center', width: 100, scopedSlots: { customRender: 'status' } },
+    { title: '', align: 'center', width: 110, scopedSlots: { customRender: 'action' } },
+  ];
+
+  const app = new Vue({
+    delimiters: ['[[', ']]'],
+    mixins: [MediaQueryMixin],
+    el: '#app',
+    data: {
+      themeSwitcher,
+      pageTitle: '{{ i18n "pages.apikeys.title" }}',
+      pageClass: '',
+      spinning: false,
+      keys: [],
+      columns,
+      createVisible: false,
+      newName: '',
+      createdKey: '',
+    },
+    methods: {
+      async loadKeys(showSpin) {
+        if (showSpin) this.spinning = true;
+        const msg = await HttpUtil.get('/panel/api/apikeys/list');
+        this.spinning = false;
+        if (!msg || !msg.success) return;
+        this.keys = msg.obj || [];
+      },
+      formatTime(unixSeconds) {
+        if (!unixSeconds) return '—';
+        return moment.unix(Number(unixSeconds)).format('YYYY-MM-DD HH:mm');
+      },
+      async createKey() {
+        const name = (this.newName || '').trim();
+        if (!name) {
+          this.$message.error('{{ i18n "pages.apikeys.nameRequired" }}');
+          return;
+        }
+        const msg = await HttpUtil.post('/panel/api/apikeys/add', { name });
+        if (!msg || !msg.success) return;
+        this.createVisible = false;
+        this.newName = '';
+        // The one and only display of the plaintext.
+        this.createdKey = (msg.obj && msg.obj.key) || '';
+        await this.loadKeys();
+      },
+      async copyCreated() {
+        const ok = await ClipboardManager.copyText(this.createdKey);
+        if (ok) this.$message.success('{{ i18n "copySuccess" }}');
+      },
+      revokeKey(key) {
+        this.$confirm({
+          title: '{{ i18n "pages.apikeys.revoke" }}' + ': ' + key.name,
+          content: '{{ i18n "pages.apikeys.revokeConfirm" }}',
+          class: themeSwitcher.currentTheme,
+          okText: '{{ i18n "pages.apikeys.revoke" }}',
+          cancelText: '{{ i18n "cancel" }}',
+          onOk: async () => {
+            const msg = await HttpUtil.post('/panel/api/apikeys/revoke/' + key.id);
+            if (msg && msg.success) await this.loadKeys();
+          },
+        });
+      },
+    },
+    async mounted() {
+      await this.loadKeys(true);
+    },
+  });
+</script>
+{{ template "page/body_end" .}}

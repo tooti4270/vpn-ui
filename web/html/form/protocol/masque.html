@@ -1,0 +1,95 @@
+{{define "form/masque"}}
+<a-collapse activeKey="0" v-for="(client, index) in inbound.settings.masques.slice(0,1)" v-if="!isEdit">
+    <a-collapse-panel header='{{ i18n "pages.inbounds.client" }}'>
+        {{template "form/client"}}
+    </a-collapse-panel>
+</a-collapse>
+<a-collapse v-else>
+    <a-collapse-panel :header="'{{ i18n "pages.client.clientCount"}} : ' + inbound.settings.masques.length">
+        <table width="100%">
+            <tr class="client-table-header">
+                <th>{{ i18n "pages.inbounds.email" }}</th>
+                <th>{{ i18n "password" }}</th>
+            </tr>
+            <tr v-for="(client, index) in inbound.settings.masques"
+                :class="index % 2 == 1 ? 'client-table-odd-row' : ''">
+                <td>[[ client.email ]]</td>
+                <td>[[ client.password ]]</td>
+            </tr>
+        </table>
+    </a-collapse-panel>
+</a-collapse>
+<a-form
+    :colon="false"
+    :label-col="{ md: {span:8} }"
+    :wrapper-col="{ md: {span:14} }"
+>
+    <!-- The email is not a label on this protocol: it is the login name the
+         client presents, matched by the server against the account. Worth
+         saying in the form because every other protocol here treats the
+         email as bookkeeping, and an operator who renames one expecting
+         nothing to change breaks that account's login. -->
+    <a-alert
+        type="info"
+        show-icon
+        :style="{ marginBottom: '16px' }"
+        message='{{ i18n "pages.inbounds.form.masque.loginMsg" }}'
+        description='{{ i18n "pages.inbounds.form.masque.loginDesc" }}'
+    ></a-alert>
+
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.masque.poolTip" }}</template>{{ i18n "pages.inbounds.form.masque.poolLabel" }}<a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-textarea
+            :value="(inbound.settings.address || []).join('\n')"
+            @change="e => { inbound.settings.address = e.target.value.split('\n').map(s => s.trim()).filter(s => s.length > 0) }"
+            :rows="2"
+            :style="{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '12px' }"
+            placeholder="10.14.0.1/24"
+        ></a-textarea>
+        <span :style="{ color: '#888' }">{{ i18n "pages.inbounds.form.masque.poolNote" }}</span>
+    </a-form-item>
+
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.masque.pathTip" }}</template>{{ i18n "pages.inbounds.form.masque.pathLabel" }}<a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input v-model="inbound.stream.masque.path" :style="{ width: '75%' }"></a-input>
+    </a-form-item>
+
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.masque.mtuTip" }}</template>
+                MTU
+                <a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input-number
+            v-model.number="inbound.settings.mtu"
+            :min="0"
+            :max="65535"
+            :style="{ width: '110px' }"
+        ></a-input-number>
+        <span :style="{ marginLeft: '8px', color: '#888' }">{{ i18n "pages.inbounds.form.masque.mtuNote" }}</span>
+    </a-form-item>
+
+    <!-- MASQUE always uses its own transport secured by TLS: the transport
+         picker is hidden for this protocol (form/streamSettings), and the
+         TLS block below the protocol section is where the certificate and
+         the ALPN live. The ALPN is a real choice here: h3 serves HTTP/3
+         over UDP, h2 serves HTTP/2 over TCP, both together serve both on
+         this same port. -->
+    <a-alert
+        type="info"
+        show-icon
+        message='{{ i18n "pages.inbounds.form.masque.transportMsg" }}'
+        description='{{ i18n "pages.inbounds.form.masque.transportDesc" }}'
+    ></a-alert>
+</a-form>
+{{end}}

@@ -1,0 +1,196 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & Release (Linux amd64)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          check-latest: true
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gcc python3 file curl git
+
+      - name: Prepare the daemon-bundle embed placeholder
+        run: |
+          # backend/backend.go embeds all:bin, and a fresh checkout has no
+          # backend/bin directory at all (it is not tracked), which makes
+          # go:embed fail with "no matching files found". Recreate the
+          # placeholder the embed is designed around. The release build does
+          # NOT ship the Docker-built daemon bundle (build/backend) — exactly
+          # like the project's local release builds, which compile with
+          # --skip-bundle; the panel falls back to host packages for those
+          # legacy daemons. Everything the panel embeds for its core feature
+          # set (both Xray cores, geo data, sing-box, mita, TrustTunnel) IS
+          # built from source in the steps below.
+          mkdir -p backend/bin
+          touch backend/bin/.gitkeep
+
+      - name: Build the pinned Xray cores and geo files
+        run: |
+          # build/core/build.sh clones upstream Xray-core at the pinned
+          # release (v26.11.9), applies build/core/vpn-ui-core.patch (AnyTLS /
+          # TUIC / Naive / MASQUE-capable core with the panel's speed/IP
+          # limiter), builds it, fetches the geo data files, and builds the
+          # legacy fallback core (26.4.17) from the pinned fork source — see
+          # build/core/PORTING.md. Both cores land in corebundle/core/amd64/,
+          # where the panel's go:embed picks them up. Nothing is extracted
+          # from any prebuilt vpn-ui binary.
+          bash build/core/build.sh amd64
+
+      - name: Build the pinned sing-box sidecar
+        run: |
+          # Pinned sing-box (v1.14.6) built from source with the official tag
+          # set + with_v2ray_api and the local clashapi-user patch — the
+          # sidecar that serves QUIC/HTTP transports, ShadowTLS, Snell,
+          # gecko-obfs Hysteria2 and (via the purego Cronet build) Naive.
+          # Lands in corebundle/core/amd64/sing-box, with the libcronet.so
+          # its naive outbound dlopens placed beside it in the same dir.
+          # The build is retried: on a cold runner it must fetch the whole
+          # module graph — including the cronet-go lib module that carries
+          # libcronet.so — and a transient fetch failure must not kill the
+          # release (the v1.9.14 run died exactly here). The script is
+          # idempotent (build markers), so a retry resumes safely; a real
+          # failure still fails all three attempts and stops the release.
+          # On final failure the tail of the build log is re-emitted as
+          # ::error annotations, so the refusal reason is visible on the
+          # run page (and via the check-run annotations API) even where
+          # raw job logs are not at hand.
+          # NOTE: the build output goes to a file with a plain redirect,
+          # never through a pipe — a pipeline's exit status is its last
+          # command's, which once masked a failed build as success here.
+          attempt=1
+          while [ "$attempt" -le 3 ]; do
+            if bash build/singbox/build.sh amd64 > singbox-build.log 2>&1; then
+              cat singbox-build.log
+              break
+            fi
+            cat singbox-build.log
+            if [ "$attempt" = "3" ]; then
+              echo "sing-box build failed after 3 attempts" >&2
+              grep -E "✗|fatal|error|refusing|cannot|FATAL" singbox-build.log | tail -n 6 | sed 's/%/%25/g' | while IFS= read -r line; do echo "::error::sing-box: $line"; done || true
+              tail -n 3 singbox-build.log | sed 's/%/%25/g' | while IFS= read -r line; do echo "::error::sing-box tail: $line"; done || true
+              exit 1
+            fi
+            echo "sing-box build attempt $attempt failed — retrying in 15s"
+            sleep 15
+            attempt=$((attempt + 1))
+          done
+
+      - name: Fetch the pinned mita (mieru) daemon
+        run: |
+          # Pinned upstream tarball, sha256-verified by the script itself.
+          bash build/mieru/build.sh amd64
+
+      - name: Fetch the pinned TrustTunnel endpoint
+        run: |
+          # Pinned upstream tarball, sha256-verified by the script itself.
+          bash build/trusttunnel/build.sh amd64
+
+      - name: Stamp release version into config/version
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          if [ -n "$ver" ]; then
+            printf '%s' "$ver" > config/version
+          fi
+          echo "Embedded panel version: $(cat config/version)"
+
+      - name: Build vpn-ui-amd64 binary
+        env:
+          GOAMD64: v1
+          CGO_CFLAGS: -march=x86-64 -mtune=generic
+          CGO_LDFLAGS: -march=x86-64
+        run: |
+          chmod +x build.sh
+          # --quick reuses the corebundle populated above (cores, geo,
+          # engines); --skip-bundle matches the local release builds (see
+          # the placeholder step). Everything else is the project's own
+          # build.sh compile of main.go with the embeds baked in.
+          ./build.sh --quick --skip-bundle -a amd64
+          ls -lh build/out/vpn-ui-amd64
+
+      - name: Ensure baseline ISA level compatibility
+        run: |
+          python3 -c "
+          import struct
+
+          path = 'build/out/vpn-ui-amd64'
+          with open(path, 'rb') as f:
+              data = bytearray(f.read())
+
+          needle = b'\\x02\\x80\\x00\\xc0\\x04\\x00\\x00\\x00'
+          pos = data.find(needle)
+          if pos != -1:
+              val_offset = pos + len(needle)
+              old_val = struct.unpack('<I', data[val_offset:val_offset+4])[0]
+              print(f'Found GNU_PROPERTY_X86_ISA_1_NEEDED at {pos}: {hex(old_val)}')
+              if old_val > 1:
+                  data[val_offset:val_offset+4] = struct.pack('<I', 1)
+                  with open(path, 'wb') as f:
+                      f.write(data)
+                  print('Patched GNU_PROPERTY_X86_ISA_1_NEEDED to 0x1 (baseline)')
+              else:
+                  print('Already at baseline (0x1)')
+          else:
+              print('No GNU_PROPERTY_X86_ISA_1_NEEDED note found (baseline)')
+          "
+
+      - name: Build the node agent
+        run: |
+          # The standalone node agent (cmd/vpn-ui-node). node.sh and the
+          # panel's node enrolment download it from the release as
+          # vpn-ui-node-linux-amd64, so it must ship with every release.
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false \
+            -ldflags "-s -w -buildid=" \
+            -o build/out/vpn-ui-node-linux-amd64 ./cmd/vpn-ui-node
+          ls -lh build/out/vpn-ui-node-linux-amd64
+
+      - name: Stage release assets
+        run: |
+          # Every name here is referenced by the product itself: the panel
+          # self-update and deploy.sh download vpn-ui-amd64; node.sh
+          # downloads vpn-ui-node-linux-<arch>, xray-linux-<arch>, the
+          # three engine binaries and the sing-box engine's libcronet.so;
+          # node.sh itself is the node installer.
+          mkdir -p release-assets
+          cp build/out/vpn-ui-amd64 release-assets/vpn-ui-amd64
+          cp build/out/vpn-ui-node-linux-amd64 release-assets/vpn-ui-node-linux-amd64
+          cp node.sh release-assets/node.sh
+          cp corebundle/core/amd64/xray release-assets/xray-linux-amd64
+          cp corebundle/core/amd64/sing-box release-assets/sing-box-linux-amd64
+          # The sing-box engine is a with_purego build: its naive outbound
+          # dlopens libcronet.so from the engine's own directory at
+          # runtime. The panel binary embeds the library via corebundle
+          # and extracts it beside its own engine, but node.sh installs
+          # the engine from these assets — so the library ships as its
+          # own asset and node.sh fetches it next to the engine. Without
+          # it, naive inbounds on a freshly installed node cannot load.
+          cp corebundle/core/amd64/libcronet.so release-assets/libcronet-linux-amd64
+          cp corebundle/core/amd64/mita release-assets/mita-linux-amd64
+          cp corebundle/core/amd64/trusttunnel_endpoint release-assets/trusttunnel-endpoint-linux-amd64
+          (cd release-assets && sha256sum * > SHA256SUMS)
+          ls -lh release-assets
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

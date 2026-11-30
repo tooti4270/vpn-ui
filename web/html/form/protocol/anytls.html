@@ -1,0 +1,84 @@
+{{define "form/anytls"}}
+<a-collapse activeKey="0" v-for="(client, index) in inbound.settings.anytlses.slice(0,1)" v-if="!isEdit">
+    <a-collapse-panel header='{{ i18n "pages.inbounds.client" }}'>
+        {{template "form/client"}}
+    </a-collapse-panel>
+</a-collapse>
+<a-collapse v-else>
+    <a-collapse-panel :header="'{{ i18n "pages.client.clientCount"}} : ' + inbound.settings.anytlses.length">
+        <table width="100%">
+            <tr class="client-table-header">
+                <th>{{ i18n "pages.inbounds.email" }}</th>
+                <th>{{ i18n "password" }}</th>
+            </tr>
+            <tr v-for="(client, index) in inbound.settings.anytlses"
+                :class="index % 2 == 1 ? 'client-table-odd-row' : ''">
+                <td>[[ client.email ]]</td>
+                <td>[[ client.password ]]</td>
+            </tr>
+        </table>
+    </a-collapse-panel>
+</a-collapse>
+<a-form
+    :colon="false"
+    :label-col="{ md: {span:8} }"
+    :wrapper-col="{ md: {span:14} }"
+>
+    <!--
+        Deliberately a warning and not a block. "none" is a real deployment here, not
+        only a mis-click: with nginx or caddy terminating TLS in front and forwarding
+        plaintext to a local port, the client still speaks TLS end to end and Xray
+        simply is not the thing doing it. Refusing that would break a working setup, and
+        trojan (equally TLS-dependent) has always allowed it. So this states the
+        condition and lets the operator judge, rather than deciding for them.
+    -->
+    <a-alert
+        v-if="inbound.stream.security === 'none'"
+        type="warning"
+        show-icon
+        :style="{ marginBottom: '16px' }"
+        message='{{ i18n "pages.inbounds.form.anytls.noTlsMsg" }}'
+        description='{{ i18n "pages.inbounds.form.anytls.noTlsDesc" }}'
+    ></a-alert>
+
+    <!--
+        Fires only when the transport and security actually chosen below would produce
+        no Clash entry, rather than standing here as advice to be mapped onto a config
+        by hand. The whole problem being warned about is that the loss is invisible:
+        the subscription builds fine, returns 200, and simply has no node in it. See
+        anytlsClashDropReason() in modals/inbound_modal.html, which mirrors the server
+        guard and supplies the reason shown here.
+    -->
+    <a-alert
+        v-if="anytlsClashDropReason(inbound)"
+        type="warning"
+        show-icon
+        :style="{ marginBottom: '16px' }"
+        :message="anytlsClashDropReason(inbound)"
+        description='{{ i18n "pages.inbounds.form.anytls.clashDesc" }}'
+    ></a-alert>
+
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.anytls.paddingTip" }}</template>{{ i18n "pages.inbounds.form.anytls.paddingLabel" }}<a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-textarea
+            :value="(inbound.settings.paddingScheme || []).join('\n')"
+            @change="e => { inbound.settings.paddingScheme = e.target.value.split('\n') }"
+            :rows="6"
+            :style="{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: '12px' }"
+            placeholder="stop=8"
+        ></a-textarea>
+        <!--
+            This hint is load-bearing, not decoration. A cleared field stays cleared
+            across save and reload (AnytlsSettings.fromJson falls back to [], and
+            toJson omits the key rather than emitting []), so an operator who empties
+            this box sees an empty box forever while the core is in fact running its
+            built-in scheme. Without this line that reads as "padding is off".
+        -->
+        <span :style="{ color: '#888' }">{{ i18n "pages.inbounds.form.anytls.paddingNote" }}</span>
+    </a-form-item>
+</a-form>
+{{end}}

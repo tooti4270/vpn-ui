@@ -1,0 +1,275 @@
+{{ template "page/head_start" .}}
+{{ template "page/head_end" .}}
+
+{{ template "page/body_start" .}}
+{{template "page/shell_start" . }}
+      <a-spin :spinning="spinning" :delay="300" tip='{{ i18n "loading"}}' size="large">
+        <transition name="list" appear>
+          <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
+            <a-col :span="24">
+              <a-card hoverable :style="{ marginBottom: '16px' }">
+                <div :style="{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }">
+                  <a-button type="primary" icon="plus" @click="openAdd()">
+                    {{ i18n "pages.nodes.add" }}
+                  </a-button>
+                  <a-button icon="reload" @click="loadNodes(true)"></a-button>
+                </div>
+              </a-card>
+
+              <a-card hoverable :bodyStyle="{ padding: 0 }">
+                <a-table :columns="columns" :row-key="r => r.id" :data-source="nodes"
+                  :scroll="isMobile ? {} : { x: 700 }" :pagination="false" bordered
+                  :locale='{ emptyText: `{{ i18n "noData" }}` }'>
+
+                  <!-- The dot reports what the poller last heard, in the
+                       Overview's bo-dot vocabulary: green only while the agent
+                       answered recently AND its core is up, red for a node that
+                       should be answering and is not, plain (grey) for one the
+                       operator switched off, where silence is expected. -->
+                  <template slot="name" slot-scope="text, node">
+                    <span class="bo-dot" :class="nodeDotClass(node)"></span>
+                    <span>[[ node.name ]]</span>
+                    <a-tag v-if="node.proxyEnabled" color="blue" :style="{ marginLeft: '6px' }">{{ i18n "pages.nodes.proxy" }}</a-tag>
+                    <div v-if="node.note" :style="{ color: 'var(--muted, #8c8c8c)', fontSize: '12px', whiteSpace: 'normal' }">[[ node.note ]]</div>
+                    <div v-if="node.tags" :style="{ marginTop: '2px' }">
+                      <a-tag v-for="tag in tagList(node)" :key="tag">[[ tag ]]</a-tag>
+                    </div>
+                  </template>
+
+                  <template slot="host" slot-scope="text, node">
+                    <span class="num">[[ node.host ]]:[[ node.agentPort ]]</span>
+                  </template>
+
+                  <template slot="status" slot-scope="text, node">
+                    <span v-if="!node.enable" :style="{ color: 'var(--muted, #8c8c8c)' }">{{ i18n "disabled" }}</span>
+                    <span v-else-if="isOnline(node)">{{ i18n "online" }}</span>
+                    <span v-else>{{ i18n "offline" }}</span>
+                  </template>
+
+                  <template slot="version" slot-scope="text, node">
+                    <span v-if="node.version">[[ node.version ]]</span>
+                    <span v-else :style="{ color: 'var(--muted, #8c8c8c)' }">—</span>
+                  </template>
+
+                  <template slot="multiplier" slot-scope="text, node">
+                    <span>×[[ node.multiplier || 1 ]]</span>
+                  </template>
+
+                  <!-- The node's own served volume against its quota: the
+                       raw bytes the node really carried (never multiplied),
+                       with the limit shown only when one is set. -->
+                  <template slot="usage" slot-scope="text, node">
+                    <span class="num">[[ SizeFormatter.sizeFormat(node.usedTraffic || 0) ]]</span>
+                    <span v-if="node.dataLimit > 0" :style="{ opacity: 0.65 }">/ [[ SizeFormatter.sizeFormat(node.dataLimit) ]]</span>
+                  </template>
+
+                  <template slot="lastSeen" slot-scope="text, node">
+                    <span>[[ lastSeenText(node) ]]</span>
+                  </template>
+
+                  <template slot="action" slot-scope="text, node">
+                    <span :style="{ display: 'inline-flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }">
+                      <a-button size="small" icon="thunderbolt" :loading="testingId === node.id"
+                        @click="testNode(node)">{{ i18n "pages.nodes.testConnection" }}</a-button>
+                      <a-dropdown :trigger="['click']">
+                        <a-icon @click="e => e.preventDefault()" type="more"
+                          :style="{ fontSize: '16px', textDecoration: 'bold' }"></a-icon>
+                        <a-menu slot="overlay" :theme="themeSwitcher.currentTheme">
+                          <a-menu-item @click="openEdit(node)">
+                            <a-icon type="edit"></a-icon>
+                            <span>{{ i18n "edit" }}</span>
+                          </a-menu-item>
+                          <a-menu-item @click="resetUsage(node)">
+                            <a-icon type="redo"></a-icon>
+                            <span>{{ i18n "pages.nodes.resetUsage" }}</span>
+                          </a-menu-item>
+                          <a-menu-item @click="delNode(node)">
+                            <span :style="{ color: 'var(--error)' }">
+                              <a-icon type="delete"></a-icon>
+                              <span>{{ i18n "delete" }}</span>
+                            </span>
+                          </a-menu-item>
+                        </a-menu>
+                      </a-dropdown>
+                    </span>
+                  </template>
+                </a-table>
+              </a-card>
+            </a-col>
+          </a-row>
+        </transition>
+      </a-spin>
+{{template "page/shell_end" . }}
+
+{{template "page/body_scripts" .}}
+{{template "component/aSidebar" .}}
+{{template "component/aThemeSwitch" .}}
+{{template "modals/nodeModal" .}}
+
+<script>
+  const columns = [
+    { title: '{{ i18n "pages.nodes.name" }}', align: 'left', width: 160, scopedSlots: { customRender: 'name' } },
+    { title: '{{ i18n "host" }}', align: 'center', width: 180, scopedSlots: { customRender: 'host' } },
+    { title: '{{ i18n "status" }}', align: 'center', width: 90, scopedSlots: { customRender: 'status' } },
+    { title: '{{ i18n "pages.nodes.version" }}', dataIndex: 'version', align: 'center', width: 90, scopedSlots: { customRender: 'version' } },
+    { title: '{{ i18n "pages.nodes.inbounds" }}', dataIndex: 'inboundCount', align: 'center', width: 80 },
+    { title: '{{ i18n "pages.nodes.multiplier" }}', align: 'center', width: 90, scopedSlots: { customRender: 'multiplier' } },
+    { title: '{{ i18n "pages.nodes.usage" }}', align: 'center', width: 150, scopedSlots: { customRender: 'usage' } },
+    { title: '{{ i18n "pages.nodes.lastSeen" }}', align: 'center', width: 130, scopedSlots: { customRender: 'lastSeen' } },
+    { title: '', align: 'center', width: 170, scopedSlots: { customRender: 'action' } },
+  ];
+
+  const app = new Vue({
+    delimiters: ['[[', ']]'],
+    mixins: [MediaQueryMixin],
+    el: '#app',
+    data: {
+      themeSwitcher,
+      pageTitle: '{{ i18n "pages.nodes.title" }}',
+      pageClass: '',
+      spinning: false,
+      nodes: [],
+      testingId: 0,
+      columns,
+      refreshTimer: null,
+    },
+    methods: {
+      async loadNodes(showSpin) {
+        if (showSpin) this.spinning = true;
+        const msg = await HttpUtil.get('/panel/api/nodes/list');
+        this.spinning = false;
+        if (!msg || !msg.success) return;
+        this.nodes = msg.obj || [];
+      },
+      // The background refresh, on the Overview's recursive-setTimeout pattern
+      // rather than setInterval, so a slow answer cannot stack requests behind
+      // a struggling panel. Raw axios rather than HttpUtil: the list is
+      // self-healing on the next tick, and a poll that fails must not toast
+      // every ten seconds (refreshResellerBalance on the Inbounds page is
+      // silent for the same reason).
+      async pollNodes() {
+        try {
+          const resp = await axios.get('/panel/api/nodes/list');
+          const body = resp && resp.data ? resp.data : null;
+          if (body && body.success) this.nodes = body.obj || [];
+        } catch (e) {
+          // Keep the last known list on screen; the next tick retries.
+        }
+        this.refreshTimer = setTimeout(() => this.pollNodes(), 10000);
+      },
+      // Online is a claim about the agent, not about the row: enabled, its core
+      // reported up, and heard from within the last minute. Anything older is
+      // the poller's silence, not liveness.
+      isOnline(node) {
+        if (!node.enable || !node.coreUp || !node.lastSeen) return false;
+        return (Date.now() / 1000 - Number(node.lastSeen)) < 60;
+      },
+      tagList(node) {
+        return (node.tags || '').split(',').map(t => t.trim()).filter(t => t.length > 0);
+      },
+      nodeDotClass(node) {
+        if (!node.enable) return '';
+        return this.isOnline(node) ? 'bo-dot--ok' : 'bo-dot--error';
+      },
+      lastSeenText(node) {
+        if (!node.lastSeen) return '{{ i18n "pages.nodes.neverSeen" }}';
+        return moment.unix(Number(node.lastSeen)).fromNow();
+      },
+      openAdd() {
+        nodeModal.show({
+          title: '{{ i18n "pages.nodes.add" }}',
+          isEdit: false,
+          confirm: async (node) => {
+            nodeModal.loading();
+            const msg = await HttpUtil.post('/panel/api/nodes/add', nodeModal.toPayload(node));
+            nodeModal.loading(false);
+            if (msg && msg.success) {
+              nodeModal.close();
+              await this.loadNodes();
+            }
+          },
+        });
+      },
+      openEdit(node) {
+        nodeModal.show({
+          title: '{{ i18n "pages.nodes.edit" }}',
+          node,
+          isEdit: true,
+          confirm: async (edited) => {
+            nodeModal.loading();
+            const msg = await HttpUtil.post('/panel/api/nodes/update/' + node.id, nodeModal.toPayload(edited));
+            nodeModal.loading(false);
+            if (msg && msg.success) {
+              nodeModal.close();
+              await this.loadNodes();
+            }
+          },
+        });
+      },
+      resetUsage(node) {
+        this.$confirm({
+          title: '{{ i18n "pages.nodes.resetUsage" }}' + ': ' + node.name,
+          content: '{{ i18n "pages.nodes.resetUsageConfirm" }}',
+          class: themeSwitcher.currentTheme,
+          okText: '{{ i18n "sure" }}',
+          cancelText: '{{ i18n "cancel" }}',
+          onOk: async () => {
+            const msg = await HttpUtil.post('/panel/api/nodes/resetUsage/' + node.id);
+            if (msg && msg.success) await this.loadNodes();
+          },
+        });
+      },
+      delNode(node) {
+        this.$confirm({
+          title: '{{ i18n "pages.nodes.del" }}' + ': ' + node.name,
+          content: '{{ i18n "pages.nodes.deleteConfirm" }}',
+          class: themeSwitcher.currentTheme,
+          okText: '{{ i18n "delete" }}',
+          cancelText: '{{ i18n "cancel" }}',
+          onOk: async () => {
+            // A node that still has inbounds is REFUSED server-side, and the
+            // refusal arrives as success:false + msg, which HttpUtil has
+            // already toasted by the time this runs: all that is left to do
+            // here is not pretend the row went away.
+            const msg = await HttpUtil.post('/panel/api/nodes/del/' + node.id);
+            if (msg && msg.success) await this.loadNodes();
+          },
+        });
+      },
+      // Raw axios rather than HttpUtil for the same reason as pollNodes, one
+      // step further: the answer IS the message. Success is reported as the
+      // agent's version plus its core state, composed here from the obj, and a
+      // failure as the server's own msg — HttpUtil would toast whatever msg
+      // came back AND leave this nothing to add the version to.
+      async testNode(node) {
+        this.testingId = node.id;
+        try {
+          const resp = await axios.post('/panel/api/nodes/test/' + node.id);
+          const body = resp && resp.data ? resp.data : null;
+          if (body && body.success && body.obj) {
+            const o = body.obj;
+            const parts = ['{{ i18n "pages.nodes.testOk" }}'];
+            if (o.version) parts.push('v' + o.version);
+            parts.push(o.coreUp ? '{{ i18n "pages.nodes.coreUp" }}' : '{{ i18n "pages.nodes.coreDown" }}');
+            this.$message.success(parts.join(' — '));
+            await this.loadNodes();
+          } else {
+            this.$message.error((body && body.msg) || '{{ i18n "fail" }}');
+          }
+        } catch (e) {
+          const data = e && e.response && e.response.data ? e.response.data : null;
+          this.$message.error((data && data.msg) || (e && e.message) || '{{ i18n "fail" }}');
+        }
+        this.testingId = 0;
+      },
+    },
+    async mounted() {
+      await this.loadNodes(true);
+      this.refreshTimer = setTimeout(() => this.pollNodes(), 10000);
+    },
+    beforeDestroy() {
+      if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    },
+  });
+</script>
+{{ template "page/body_end" .}}

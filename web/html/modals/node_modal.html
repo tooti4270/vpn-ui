@@ -1,0 +1,262 @@
+{{define "modals/nodeModal"}}
+<a-modal id="node-modal" v-model="nodeModal.visible" :title="nodeModal.title" @ok="nodeModal.ok"
+  :confirm-loading="nodeModal.confirmLoading" :closable="true" :mask-closable="false"
+  :ok-text="nodeModal.okText" cancel-text='{{ i18n "close" }}' :class="themeSwitcher.currentTheme">
+  <a-form :colon="false" :label-col="{ md: { span: 10 } }" :wrapper-col="{ md: { span: 14 } }">
+
+    <!-- On ADD only: a node is enrolled by running one command on its server and
+         pasting what it prints into the fields below, so the command belongs at
+         the top of this dialog, not in documentation the operator has to go and
+         find while the dialog is open. On edit there is nothing to install, and
+         showing it again would only invite re-running it over a live node. -->
+    <template v-if="!nodeModal.isEdit">
+      <a-alert type="info" show-icon :style="{ marginBottom: '12px' }"
+        message='{{ i18n "pages.nodes.installTitle" }}'
+        description='{{ i18n "pages.nodes.installDesc" }}'></a-alert>
+      <div :style="{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginBottom: '16px' }">
+        <pre ref="installCmd"
+          :style="{ flex: 1, margin: 0, padding: '8px 10px', overflowX: 'auto', whiteSpace: 'pre', background: 'var(--bg-2, rgba(0,0,0,0.04))', borderRadius: '4px' }"><code>[[ nodeModal.installCmd ]]</code></pre>
+        <a-button icon="copy" @click="nodeModal.copyInstallCmd()"
+          title='{{ i18n "copy" }}'></a-button>
+      </div>
+    </template>
+
+    <a-form-item label='{{ i18n "pages.nodes.name" }}'>
+      <a-input v-model.trim="nodeModal.node.name"></a-input>
+    </a-form-item>
+
+    <a-form-item label='{{ i18n "host" }}'>
+      <a-input v-model.trim="nodeModal.node.host"></a-input>
+    </a-form-item>
+
+    <a-form-item label='{{ i18n "pages.nodes.agentPort" }}'>
+      <a-input-number v-model.number="nodeModal.node.agentPort" :min="1" :max="65535"
+        :style="{ width: '100%' }"></a-input-number>
+    </a-form-item>
+
+    <!-- The token is a credential the panel must be able to SEND to the agent, so
+         it is stored reversibly server-side; the list endpoint never returns it,
+         which is why this field always opens empty. On edit, empty means "keep
+         the token the panel already holds" (the reseller password pattern), and
+         the placeholder says so instead of leaving a blank box to guess at. -->
+    <a-form-item>
+      <template slot="label">
+        <a-tooltip v-if="nodeModal.isEdit">
+          <template slot="title">{{ i18n "pages.nodes.tokenUnchangedHint" }}</template>
+          {{ i18n "pages.nodes.token" }}
+          <a-icon type="question-circle"></a-icon>
+        </a-tooltip>
+        <span v-else>{{ i18n "pages.nodes.token" }}</span>
+      </template>
+      <a-input-password v-model="nodeModal.node.token"
+        :placeholder="nodeModal.isEdit ? '{{ i18n "pages.nodes.tokenUnchangedHint" }}' : ''"></a-input-password>
+    </a-form-item>
+
+    <a-form-item label='{{ i18n "pages.nodes.certFp" }}'>
+      <a-input v-model.trim="nodeModal.node.certFp"></a-input>
+    </a-form-item>
+
+    <!-- The node's traffic coefficient: every byte the agent reports is
+         billed this many times (1 = raw). Bounded 1-100 here and again in
+         NodeService.validateNode, so neither a cleared box nor a hand-made
+         request can enrol a coefficient outside the range. -->
+    <a-form-item label='{{ i18n "pages.nodes.multiplier" }}'>
+      <a-input-number v-model.number="nodeModal.node.multiplier" :min="1" :max="100"
+        :style="{ width: '120px' }"></a-input-number>
+      <span :style="{ marginLeft: '8px', opacity: 0.65 }">{{ i18n "pages.nodes.multiplierHint" }}</span>
+    </a-form-item>
+
+    <!-- The node's own traffic quota, entered in GB (0 = unlimited) and
+         posted as bytes: when the node's accumulated served volume reaches
+         it, the node renders empty and stops serving until the limit is
+         raised here or its usage is reset from the list. -->
+    <a-form-item label='{{ i18n "pages.nodes.dataLimit" }}'>
+      <a-input-number v-model.number="nodeModal.node.dataLimitGB" :min="0"
+        :style="{ width: '120px' }"></a-input-number>
+      <span :style="{ marginLeft: '8px', opacity: 0.65 }">GB — {{ i18n "pages.nodes.dataLimitHint" }}</span>
+    </a-form-item>
+
+    <a-form-item label='{{ i18n "pages.nodes.note" }}'>
+      <a-input v-model.trim="nodeModal.node.note"></a-input>
+    </a-form-item>
+
+    <a-form-item label='{{ i18n "pages.nodes.tags" }}'>
+      <a-input v-model.trim="nodeModal.node.tags" placeholder='{{ i18n "pages.nodes.tagsHint" }}'></a-input>
+    </a-form-item>
+
+    <!-- The node's egress proxy: when on, the panel renders the node's
+         config so all its inbounds leave through this upstream proxy. The
+         password follows the token's rule — it opens empty, and empty on
+         edit means "keep the one the panel already holds". -->
+    <a-form-item label='{{ i18n "pages.nodes.proxy" }}'>
+      <a-switch v-model="nodeModal.node.proxyEnabled"></a-switch>
+    </a-form-item>
+
+    <template v-if="nodeModal.node.proxyEnabled">
+      <a-form-item label='{{ i18n "pages.nodes.proxyType" }}'>
+        <a-select v-model="nodeModal.node.proxyType" :style="{ width: '160px' }">
+          <a-select-option value="socks5">SOCKS5</a-select-option>
+          <a-select-option value="http">HTTP</a-select-option>
+        </a-select>
+      </a-form-item>
+
+      <a-form-item label='{{ i18n "pages.nodes.proxyHost" }}'>
+        <a-input v-model.trim="nodeModal.node.proxyHost"></a-input>
+      </a-form-item>
+
+      <a-form-item label='{{ i18n "pages.nodes.proxyPort" }}'>
+        <a-input-number v-model.number="nodeModal.node.proxyPort" :min="1" :max="65535"
+          :style="{ width: '120px' }"></a-input-number>
+      </a-form-item>
+
+      <a-form-item label='{{ i18n "pages.nodes.proxyUser" }}'>
+        <a-input v-model.trim="nodeModal.node.proxyUser"></a-input>
+      </a-form-item>
+
+      <a-form-item>
+        <template slot="label">
+          <a-tooltip v-if="nodeModal.isEdit">
+            <template slot="title">{{ i18n "pages.nodes.proxyPassHint" }}</template>
+            {{ i18n "pages.nodes.proxyPass" }}
+            <a-icon type="question-circle"></a-icon>
+          </a-tooltip>
+          <span v-else>{{ i18n "pages.nodes.proxyPass" }}</span>
+        </template>
+        <a-input-password v-model="nodeModal.node.proxyPass"
+          :placeholder="nodeModal.isEdit ? '{{ i18n "pages.nodes.proxyPassHint" }}' : ''"></a-input-password>
+      </a-form-item>
+    </template>
+
+    <a-form-item label='{{ i18n "enable" }}'>
+      <a-switch v-model="nodeModal.node.enable"></a-switch>
+    </a-form-item>
+  </a-form>
+</a-modal>
+
+<script>
+  // The one-line node install command, as printed by the release. The base URL
+  // is a placeholder the operator replaces with their own release mirror; it
+  // lives in exactly this one string so the dialog and the copy button can
+  // never disagree about what was run.
+  const NODE_INSTALL_CMD = 'bash <(curl -Ls https://github.com/tooti4270/vpn-ui/releases/latest/download/node.sh)';
+
+  const nodeModal = {
+    title: '',
+    visible: false,
+    confirmLoading: false,
+    okText: '{{ i18n "sure" }}',
+    isEdit: false,
+    confirm: null,
+    installCmd: NODE_INSTALL_CMD,
+    node: {
+      id: 0, name: '', host: '', agentPort: 23889, token: '', certFp: '', multiplier: 1, dataLimitGB: 0,
+      note: '', tags: '', proxyEnabled: false, proxyType: 'socks5', proxyHost: '', proxyPort: 0,
+      proxyUser: '', proxyPass: '', enable: true,
+    },
+
+    ok() {
+      ObjectUtil.execute(nodeModal.confirm, nodeModal.node);
+    },
+    show({ title = '', okText = '{{ i18n "sure" }}', node = null, confirm = () => { }, isEdit = false }) {
+      this.title = title;
+      this.okText = okText;
+      this.confirm = confirm;
+      this.isEdit = isEdit;
+      if (isEdit && node) {
+        this.node = {
+          id: node.id,
+          name: node.name || '',
+          host: node.host || '',
+          agentPort: Number(node.agentPort) || 23889,
+          // Never prefilled: the list endpoint does not return the token, and a
+          // blank box posting back blank is how "keep the current one" is said.
+          token: '',
+          certFp: node.certFingerprint || '',
+          multiplier: Number(node.multiplier) || 1,
+          dataLimitGB: node.dataLimit ? Math.round(Number(node.dataLimit) / 107374182.4) / 10 : 0,
+          note: node.note || '',
+          tags: node.tags || '',
+          proxyEnabled: !!node.proxyEnabled,
+          proxyType: node.proxyType || 'socks5',
+          proxyHost: node.proxyHost || '',
+          proxyPort: Number(node.proxyPort) || 0,
+          proxyUser: node.proxyUser || '',
+          // Never prefilled, same as the token: the list never returns it.
+          proxyPass: '',
+          enable: !!node.enable,
+        };
+      } else {
+        this.node = {
+          id: 0, name: '', host: '', agentPort: 23889, token: '', certFp: '', multiplier: 1, dataLimitGB: 0,
+          note: '', tags: '', proxyEnabled: false, proxyType: 'socks5', proxyHost: '', proxyPort: 0,
+          proxyUser: '', proxyPass: '', enable: true,
+        };
+      }
+      this.visible = true;
+    },
+    async copyInstallCmd() {
+      try {
+        await navigator.clipboard.writeText(NODE_INSTALL_CMD);
+        Vue.prototype.$message.success('{{ i18n "copied" }}');
+      } catch (e) {
+        // Clipboard access needs a secure context, which a plain-HTTP panel is
+        // not. Selecting the text is the honest fallback (settings.html's
+        // sslCopyLog does the same) rather than a silent no-op.
+        const el = nodeModalVueInstance && nodeModalVueInstance.$refs.installCmd;
+        if (el && window.getSelection) {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      }
+    },
+    // Bodies are form-urlencoded (a global axios interceptor Qs.stringify's
+    // them). The KEYS are the model's form tags, not this dialog's field
+    // names: the fingerprint posts as certFingerprint (model.Node.CertFP's
+    // form tag) even though the field is certFp here — posting certFp binds
+    // nothing server-side and silently enrols a node that can never pin.
+    // agentPort is coerced because a cleared a-input-number yields
+    // undefined, which posts as an empty value and fails int binding
+    // server-side; 23889 is the agent's own default port.
+    toPayload(node) {
+      return {
+        name: node.name,
+        host: node.host,
+        agentPort: Number(node.agentPort) || 23889,
+        token: node.token,
+        certFingerprint: node.certFp,
+        // Clamped like agentPort above: a cleared box posts 1 (raw), and the
+        // 1-100 range is enforced here so the form can never submit a
+        // coefficient the service would reject.
+        multiplier: Math.min(100, Math.max(1, Math.floor(Number(node.multiplier)) || 1)),
+        // GB in the form, bytes on the wire (model.Node.DataLimit).
+        dataLimit: Math.max(0, Math.round((Number(node.dataLimitGB) || 0) * 1073741824)),
+        note: node.note,
+        tags: node.tags,
+        proxyEnabled: node.proxyEnabled,
+        proxyType: node.proxyType || 'socks5',
+        proxyHost: node.proxyHost,
+        proxyPort: Number(node.proxyPort) || 0,
+        proxyUser: node.proxyUser,
+        proxyPass: node.proxyPass,
+        enable: node.enable,
+      };
+    },
+    close() {
+      nodeModal.visible = false;
+      nodeModal.loading(false);
+    },
+    loading(loading = true) {
+      nodeModal.confirmLoading = loading;
+    },
+  };
+
+  const nodeModalVueInstance = new Vue({
+    delimiters: ['[[', ']]'],
+    el: '#node-modal',
+    data: { nodeModal: nodeModal },
+  });
+</script>
+{{end}}

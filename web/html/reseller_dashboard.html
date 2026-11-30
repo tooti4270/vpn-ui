@@ -1,0 +1,250 @@
+{{ template "page/head_start" .}}
+{{ template "page/head_end" .}}
+
+{{ template "page/body_start" .}}
+{{template "page/shell_start" . }}
+      <a-spin :spinning="spinning" :delay="300" tip='{{ i18n "loading"}}' size="large">
+        <transition name="list" appear>
+          <a-row :gutter="[16, 16]" :style="{ margin: 0 }">
+            <a-col :span="24">
+
+              <!-- Picker: an admin with PermManageResellers who lands here
+                   without ?resellerId= picks one of HIS resellers. The list
+                   endpoint is already scoped to the resellers he manages,
+                   and the dashboard endpoint re-checks that scoping, so a
+                   hand-typed id buys nothing. -->
+              <a-card v-if="mode === 'picker'" hoverable>
+                <p>{{ i18n "pages.resellerDashboard.pickReseller" }}</p>
+                <a-empty v-if="!picker.length" :description='`{{ i18n "noData" }}`'></a-empty>
+                <div v-for="r in picker" :key="r.id" :style="{ padding: '6px 0', borderBottom: '1px solid var(--border, #f0f0f0)' }">
+                  <a :href="basePath + 'panel/reseller-dashboard?resellerId=' + r.id">
+                    <a-icon type="shop"></a-icon> [[ r.username ]]
+                    <span v-if="r.nickname">([[ r.nickname ]])</span>
+                  </a>
+                </div>
+              </a-card>
+
+              <!-- Neither a reseller nor a reseller-managing admin: the page
+                   shell is all they get (the API refuses the data itself). -->
+              <a-card v-else-if="mode === 'denied'" hoverable>
+                <a-empty :description='`{{ i18n "pages.resellerDashboard.noAccess" }}`'></a-empty>
+              </a-card>
+
+              <div v-else-if="dash">
+                <a-card hoverable :style="{ marginBottom: '16px' }">
+                  <div :style="{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }">
+                    <span :style="{ fontSize: '18px', fontWeight: 600 }">
+                      <a-icon type="line-chart"></a-icon>
+                      {{ i18n "pages.resellerDashboard.title" }} — [[ dash.username ]]
+                    </span>
+                    <a-button icon="reload" @click="load(true)"></a-button>
+                  </div>
+                </a-card>
+
+                <a-row :gutter="[16, 16]">
+                  <a-col :xs="24" :md="8">
+                    <a-card hoverable :title='`{{ i18n "pages.resellerDashboard.salesToday" }}`'>
+                      <p>{{ i18n "pages.resellerDashboard.accountsCreated" }}: <b>[[ dash.salesToday.accountsCreated ]]</b></p>
+                      <p>{{ i18n "pages.resellers.salesGbSold" }}: <b>[[ fmtGB(dash.salesToday.gbSold) ]]</b></p>
+                      <p v-if="dash.wallet.pricingEnabled">{{ i18n "pages.resellers.salesMoney" }}: <b>[[ fmtMoney(dash.salesToday.moneyTotal) ]]</b></p>
+                    </a-card>
+                  </a-col>
+                  <a-col :xs="24" :md="8">
+                    <a-card hoverable :title='`{{ i18n "pages.resellerDashboard.salesMonth" }}`'>
+                      <p>{{ i18n "pages.resellerDashboard.accountsCreated" }}: <b>[[ dash.salesMonth.accountsCreated ]]</b></p>
+                      <p>{{ i18n "pages.resellers.salesGbSold" }}: <b>[[ fmtGB(dash.salesMonth.gbSold) ]]</b></p>
+                      <p v-if="dash.wallet.pricingEnabled">{{ i18n "pages.resellers.salesMoney" }}: <b>[[ fmtMoney(dash.salesMonth.moneyTotal) ]]</b></p>
+                    </a-card>
+                  </a-col>
+                  <a-col :xs="24" :md="8">
+                    <a-card hoverable :title='`{{ i18n "pages.resellerDashboard.customers" }}`'>
+                      <p>{{ i18n "pages.resellerDashboard.activeCustomers" }}: <b>[[ dash.activeCustomers ]]</b></p>
+                      <p>{{ i18n "pages.resellerDashboard.totalCustomers" }}: <b>[[ dash.totalCustomers ]]</b></p>
+                    </a-card>
+                  </a-col>
+                </a-row>
+
+                <a-card hoverable :title='`{{ i18n "pages.resellerDashboard.wallet" }}`' :style="{ marginTop: '16px' }">
+                  <div v-if="dash.wallet.unlimited">
+                    <a-tag color="blue">{{ i18n "pages.resellers.unlimited" }}</a-tag>
+                    <span>{{ i18n "pages.resellers.used" }}: [[ fmtBytes(dash.wallet.spentBytes) ]]</span>
+                  </div>
+                  <div v-else>
+                    <a-progress :percent="usedPercent" :status="usedPercent >= 100 ? 'exception' : 'normal'"></a-progress>
+                    <p :style="{ marginBottom: 0 }">
+                      {{ i18n "pages.resellers.available" }}: <b>[[ fmtBytes(dash.wallet.availableBytes) ]]</b>
+                      · {{ i18n "pages.resellers.used" }}: [[ fmtBytes(dash.wallet.spentBytes) ]]
+                      / [[ fmtBytes(dash.wallet.allowanceBytes) ]]
+                      <span v-if="dash.wallet.pricingEnabled">
+                        · {{ i18n "pages.resellers.available" }}: [[ fmtMoney(dash.wallet.availableMoney) ]]
+                        ({{ i18n "pages.resellers.used" }}: [[ fmtMoney(dash.wallet.spentMoney) ]])
+                      </span>
+                    </p>
+                  </div>
+
+                  <!-- Per-inbound silos (phase 2.2): where the balance
+                       actually sits, bucket by bucket. -->
+                  <a-table v-if="dash.wallet.silos && dash.wallet.silos.length"
+                    :columns="siloColumns" :row-key="s => s.siloId" :data-source="dash.wallet.silos"
+                    :pagination="false" bordered size="small" :style="{ marginTop: '12px' }"
+                    :locale='{ emptyText: `{{ i18n "noData" }}` }'>
+                    <template slot="siloAllowance" slot-scope="text, s"><span>[[ fmtBytes(s.allowanceBytes) ]]</span></template>
+                    <template slot="siloSpent" slot-scope="text, s"><span>[[ fmtBytes(s.spentBytes) ]]</span></template>
+                    <template slot="siloAvailable" slot-scope="text, s"><span>[[ fmtBytes(s.availableBytes) ]]</span></template>
+                  </a-table>
+                </a-card>
+
+                <!-- Subtree (phase 2.5): only rendered when the reseller
+                     actually has subs; the service omits the block otherwise. -->
+                <a-card v-if="dash.subtree" hoverable :title='`{{ i18n "pages.resellers.subTotals" }}`' :style="{ marginTop: '16px' }">
+                  <p>
+                    {{ i18n "pages.resellerDashboard.subResellers" }}: <b>[[ dash.subtree.totals.subCount ]]</b>
+                    · {{ i18n "pages.resellerDashboard.totalCustomers" }}: <b>[[ dash.subtree.totals.clientCount ]]</b>
+                  </p>
+                  <p>
+                    {{ i18n "pages.resellers.available" }}: <b>[[ fmtBytes(dash.subtree.totals.availableBytes) ]]</b>
+                    · {{ i18n "pages.resellers.used" }}: [[ fmtBytes(dash.subtree.totals.spentBytes) ]]
+                    / [[ fmtBytes(dash.subtree.totals.allowanceBytes) ]]
+                  </p>
+                  <p :style="{ marginBottom: 0 }">
+                    {{ i18n "pages.resellerDashboard.salesToday" }}: [[ fmtGB(dash.subtree.salesToday.gbSold) ]] GB
+                    ([[ dash.subtree.salesToday.accountsCreated ]])
+                    · {{ i18n "pages.resellerDashboard.salesMonth" }}: [[ fmtGB(dash.subtree.salesMonth.gbSold) ]] GB
+                    ([[ dash.subtree.salesMonth.accountsCreated ]])
+                  </p>
+                </a-card>
+
+                <a-card hoverable :title='`{{ i18n "pages.resellerDashboard.recentTransactions" }}`'
+                  :bodyStyle="{ padding: 0 }" :style="{ marginTop: '16px' }">
+                  <a-table :columns="txColumns" :row-key="r => r.id" :data-source="dash.recentTransactions"
+                    :pagination="false" bordered
+                    :locale='{ emptyText: `{{ i18n "noData" }}` }'>
+                    <template slot="txTime" slot-scope="text, row"><span>[[ formatTime(row.createdAt) ]]</span></template>
+                    <template slot="txType" slot-scope="text, row"><span>[[ historyTypeLabel(row.type) ]]</span></template>
+                    <template slot="txActor" slot-scope="text, row"><span>[[ row.actorUsername || ('#' + row.actorUserId) ]]</span></template>
+                    <template slot="txDelta" slot-scope="text, row">
+                      <span v-if="row.deltaBytes">[[ row.deltaBytes > 0 ? '+' : '' ]][[ fmtBytes(row.deltaBytes) ]]</span>
+                      <span v-else>—</span>
+                    </template>
+                    <template slot="txMoney" slot-scope="text, row">
+                      <span v-if="row.moneyAmount">[[ fmtMoney(row.moneyAmount) ]]</span>
+                      <span v-else>—</span>
+                    </template>
+                  </a-table>
+                </a-card>
+              </div>
+
+            </a-col>
+          </a-row>
+        </transition>
+      </a-spin>
+{{template "page/shell_end" . }}
+
+{{template "page/body_scripts" .}}
+{{template "component/aSidebar" .}}
+{{template "component/aThemeSwitch" .}}
+
+<script>
+  // Render-time facts about the CALLER (presentation only — the API scopes
+  // the data itself): a reseller always sees their own dashboard; an admin
+  // with manageResellers and no ?resellerId= gets the picker; anyone else
+  // gets the clean no-access message.
+  const IS_RESELLER = {{ if .reseller.isReseller }}true{{ else }}false{{ end }};
+  const CAN_MANAGE = {{ if .perms.manageResellers }}true{{ else }}false{{ end }};
+  const RESELLER_ID = Number(new URLSearchParams(location.search).get('resellerId')) || 0;
+
+  const app = new Vue({
+    delimiters: ['[[', ']]'],
+    mixins: [MediaQueryMixin],
+    el: '#app',
+    data: {
+      themeSwitcher,
+      pageTitle: '{{ i18n "pages.resellerDashboard.title" }}',
+      pageClass: '',
+      spinning: false,
+      mode: 'loading', // loading | dashboard | picker | denied
+      dash: null,
+      picker: [],
+      siloColumns: [
+        { title: '{{ i18n "pages.resellers.usageInbound" }}', dataIndex: 'inboundId', align: 'center', width: 110 },
+        { title: '{{ i18n "pages.resellers.totalTraffic" }}', align: 'right', scopedSlots: { customRender: 'siloAllowance' } },
+        { title: '{{ i18n "pages.resellers.used" }}', align: 'right', scopedSlots: { customRender: 'siloSpent' } },
+        { title: '{{ i18n "pages.resellers.available" }}', align: 'right', scopedSlots: { customRender: 'siloAvailable' } },
+      ],
+      txColumns: [
+        { title: '{{ i18n "pages.resellers.historyTime" }}', align: 'center', width: 160, scopedSlots: { customRender: 'txTime' } },
+        { title: '{{ i18n "pages.resellers.historyType" }}', align: 'left', width: 160, scopedSlots: { customRender: 'txType' } },
+        { title: '{{ i18n "pages.resellers.historyActor" }}', align: 'left', width: 140, scopedSlots: { customRender: 'txActor' } },
+        { title: '{{ i18n "pages.resellers.historyDelta" }}', align: 'right', width: 130, scopedSlots: { customRender: 'txDelta' } },
+        { title: '{{ i18n "pages.resellers.salesMoney" }}', align: 'right', width: 130, scopedSlots: { customRender: 'txMoney' } },
+      ],
+    },
+    computed: {
+      usedPercent() {
+        if (!this.dash || !this.dash.wallet.allowanceBytes) return 0;
+        const p = Math.round(this.dash.wallet.spentBytes * 100 / this.dash.wallet.allowanceBytes);
+        return Math.min(100, Math.max(0, p));
+      },
+    },
+    methods: {
+      fmtBytes(bytes) {
+        return SizeFormatter.sizeFormat(Number(bytes) || 0);
+      },
+      fmtGB(gb) {
+        return (Math.round((Number(gb) || 0) * 100) / 100).toLocaleString();
+      },
+      fmtMoney(amount) {
+        const n = Number(amount) || 0;
+        const label = (this.dash && this.dash.wallet.currencyLabel) || '';
+        const s = (Math.round(n * 100) / 100).toLocaleString();
+        return label ? s + ' ' + label : s;
+      },
+      formatTime(unixSeconds) {
+        if (!unixSeconds) return '—';
+        return moment.unix(Number(unixSeconds)).format('YYYY-MM-DD HH:mm');
+      },
+      historyTypeLabel(type) {
+        switch (type) {
+          case 'create': return '{{ i18n "pages.resellers.typeCreate" }}';
+          case 'recharge': return '{{ i18n "pages.resellers.typeRecharge" }}';
+          case 'limit_change': return '{{ i18n "pages.resellers.typeLimitChange" }}';
+          case 'delete': return '{{ i18n "pages.resellers.typeDelete" }}';
+          case 'low_balance': return '{{ i18n "pages.resellers.typeLowBalance" }}';
+          case 'cutoff': return '{{ i18n "pages.resellers.typeCutoff" }}';
+          case 'restore': return '{{ i18n "pages.resellers.typeRestore" }}';
+          case 'silo_change': return '{{ i18n "pages.resellers.typeSiloChange" }}';
+          case 'sale': return '{{ i18n "pages.resellers.typeSale" }}';
+          case 'sub_fund': return '{{ i18n "pages.resellers.typeSubFund" }}';
+          case 'sub_recover': return '{{ i18n "pages.resellers.typeSubRecover" }}';
+          default: return type;
+        }
+      },
+      async load(showSpin) {
+        if (showSpin) this.spinning = true;
+        const url = RESELLER_ID
+          ? '/panel/resellers/dashboard/' + RESELLER_ID
+          : '/panel/resellers/myDashboard';
+        const msg = await HttpUtil.get(url);
+        this.spinning = false;
+        if (msg && msg.success) {
+          this.dash = msg.obj;
+          this.mode = 'dashboard';
+          return;
+        }
+        // No dashboard for this caller: an admin who manages resellers but
+        // named none gets the picker; everyone else the clean message.
+        if (!RESELLER_ID && !IS_RESELLER && CAN_MANAGE) {
+          const list = await HttpUtil.get('/panel/resellers/list');
+          this.picker = (list && list.success && list.obj) || [];
+          this.mode = 'picker';
+          return;
+        }
+        this.mode = 'denied';
+      },
+    },
+    async mounted() {
+      await this.load(true);
+    },
+  });
+</script>
+{{ template "page/body_end" .}}

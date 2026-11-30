@@ -1,0 +1,52 @@
+{{define "form/trusttunnel"}}
+<a-collapse activeKey="0" v-for="(client, index) in inbound.settings.trusttunnels.slice(0,1)" v-if="!isEdit">
+    <a-collapse-panel header='{{ i18n "pages.inbounds.client" }}'>
+        {{template "form/client"}}
+    </a-collapse-panel>
+</a-collapse>
+<a-collapse v-else>
+    <a-collapse-panel :header="'{{ i18n "pages.client.clientCount"}} : ' + inbound.settings.trusttunnels.length">
+        <table width="100%">
+            <tr class="client-table-header">
+                <th>{{ i18n "pages.inbounds.email" }}</th>
+                <th>{{ i18n "password" }}</th>
+            </tr>
+            <tr v-for="(client, index) in inbound.settings.trusttunnels"
+                :class="index % 2 == 1 ? 'client-table-odd-row' : ''">
+                <td>[[ client.email ]]</td>
+                <td>[[ client.password ]]</td>
+            </tr>
+        </table>
+    </a-collapse-panel>
+</a-collapse>
+<a-form
+    :colon="false"
+    :label-col="{ md: {span:8} }"
+    :wrapper-col="{ md: {span:14} }"
+>
+    <!-- TrustTunnel is served by its own daemon (the TrustTunnel
+         endpoint, bundled with the panel), not by the Xray core or the
+         sing-box engine. Each account is a named endpoint user: the
+         email is the user name and the password its credential. The
+         inbound's port is the listen port (TCP + UDP). The only
+         setting is the TLS hostname below: the endpoint requires a
+         certificate, and the panel generates a self-signed one for
+         this name on first start. -->
+    <a-alert
+        type="info"
+        show-icon
+        :style="{ marginBottom: '16px' }"
+        message='{{ i18n "pages.inbounds.form.trusttunnel.alertMsg" }}'
+        description='{{ i18n "pages.inbounds.form.trusttunnel.alertDesc" }}'
+    ></a-alert>
+
+    <a-form-item>
+        <template slot="label">
+            <a-tooltip>
+                <template slot="title">{{ i18n "pages.inbounds.form.trusttunnel.hostTip" }}</template>{{ i18n "pages.inbounds.form.trusttunnel.hostLabel" }}<a-icon type="question-circle"></a-icon>
+            </a-tooltip>
+        </template>
+        <a-input v-model.trim="inbound.settings.hostname" placeholder="vpn.example.com"></a-input>
+    </a-form-item>
+</a-form>
+{{end}}
